@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { MAPS } from '../shared/board.ts'
-import { DEFAULTS, SUPPLY, TIMERS, RuleError, apply, makeMap, newGame, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
+import { DEFAULTS, LOSS, SAFE, SUPPLY, TIMERS, RuleError, apply, makeMap, newGame, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
 import type { Game, Layout, Settings } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, FromServer } from '../shared/messages.ts'
@@ -35,7 +35,8 @@ export class Room extends DurableObject<Env> {
         this.state = JSON.parse(Object.entries(names).reduce((text, [was, now]) => text.replaceAll(`"${was}"`, `"${now}"`), JSON.stringify(this.state))) as State
       }
       this.state?.seats.forEach((s, i) => { s.colour ??= i; s.ready ??= false })
-      if (this.state) { this.state.settings.timer ??= 0; this.state.clock ??= null; this.state.layout ??= makeMap(this.state.settings.map, rng) }
+      if (this.state?.game) { this.state.game.safe ??= DEFAULTS.safe; this.state.game.loss ??= DEFAULTS.loss }
+      if (this.state) { this.state.settings = { ...DEFAULTS, ...this.state.settings }; this.state.clock ??= null; this.state.layout ??= makeMap(this.state.settings.map, rng) }
     })
   }
 
@@ -182,18 +183,20 @@ export class Room extends DurableObject<Env> {
         return hostOnly()
       case 'settings': {
         hostOnly()
-        const { map, supply, timer } = m.settings
+        const { map, supply, timer, safe, loss } = m.settings
         if (!Object.hasOwn(MAPS, map)) throw new RuleError('Choose a map')
         if (state.seats.length > MAPS[map].seats) throw new RuleError(`${MAPS[map].name} has room for ${MAPS[map].seats} players`)
         if (!Number.isInteger(supply) || supply < SUPPLY.min || supply > SUPPLY.max) throw new RuleError(`The bank can hold ${SUPPLY.min} to ${SUPPLY.max} of each resource`)
         if (!TIMERS.includes(timer)) throw new RuleError('Choose a turn timer')
+        if (!SAFE.includes(safe) || !LOSS.includes(loss)) throw new RuleError('Choose what a 7 costs')
         if (state.game) { // only the timer can change during a game
-          if (map !== state.settings.map || supply !== state.settings.supply) lobbyOnly()
-          state.settings.timer = timer
+          const now = state.settings
+          if (map !== now.map || supply !== now.supply || safe !== now.safe || loss !== now.loss) lobbyOnly()
+          now.timer = timer
           return
         }
         if (map !== state.settings.map) state.layout = makeMap(map, rng)
-        state.settings = { map, supply, timer }
+        state.settings = { map, supply, timer, safe, loss }
         for (const s of state.seats) {
           if (s.ready && s.token !== conn.token) this.tell('The host changed the settings. Check them and choose I’m ready again.', s.token)
           s.ready = false

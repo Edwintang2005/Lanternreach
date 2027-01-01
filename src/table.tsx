@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { MapId } from '../shared/board.ts'
 import {
-  COST, GOAL, HAND_LIMIT, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
+  COST, GOAL, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
 } from '../shared/engine.ts'
-import type { Action, Deal, Hand, Omen, Roll, View } from '../shared/engine.ts'
+import type { Action, Deal, Hand, Omen, Penalty, Roll, View } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 import { Board, islandOnScreen } from './board.tsx'
 import type { Targets } from './board.tsx'
-import { Cards, Help, OMENS, Sheet } from './help.tsx'
+import { Cards, Help, OMENS, Sheet, share } from './help.tsx'
 import { Icon } from './icons.tsx'
 import { ColourPicker, HostControls, Timer } from './settings.tsx'
 import { useMute, useSounds } from './sound.ts'
@@ -169,12 +169,12 @@ function Play({ card, why, bank, act, close }: { card: Omen; why: string | null;
   )
 }
 
-function Discard({ hand, act }: { hand: Hand; act: (a: Action) => void }) {
+function Discard({ hand, rule, act }: { hand: Hand; rule: Penalty; act: (a: Action) => void }) {
   const [cards, setCards] = useState(empty)
-  const n = sum(cards), owed = discard(sum(hand))
+  const n = sum(cards), owed = discard(sum(hand), rule)
   return (
     <Sheet title="The robber strikes">
-      <p>You hold more than {HAND_LIMIT} resources, so you give up half. Choose {owed}.</p>
+      <p>You hold more than {rule.safe} resources, so you give up {share(rule.loss)}. Choose {owed}.</p>
       <Steppers value={cards} held={hand} max={(r) => (n < owed ? hand[r] : cards[r])} set={setCards} />
       <button class="go" disabled={n !== owed} onClick={() => act({ t: 'discard', cards })}>{n === owed ? 'Give up these resources' : `${n} of ${owed} chosen`}</button>
     </Sheet>
@@ -216,7 +216,7 @@ function prompt(g: View, me: number, mode: Piece | null, seats: RoomState['seats
   if (g.phase === 'robber') return 'Choose where the robber goes. It blocks that island'
   if (g.freeRoads) return `Place ${g.freeRoads} free ${g.freeRoads > 1 ? 'roads' : 'road'}`
   if (g.phase === 'roll') return 'Your turn. Roll the dice'
-  if (g.phase === 'discard') return 'The robber strikes. Give up half'
+  if (g.phase === 'discard') return `The robber strikes. Give up ${share(g.loss)}`
   return mode ? `Choose where to build your ${mode}` : 'Trade, build or end your turn'
 }
 
@@ -352,12 +352,12 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
         </div>
       </footer>
 
-      {g.phase === 'discard' && g.owes.includes(me) && <Discard hand={hand} act={act} />}
+      {g.phase === 'discard' && g.owes.includes(me) && <Discard hand={hand} rule={g} act={act} />}
       {g.offer && !(panel === 'trade' && !offered) && <Offer g={g} me={me} act={act} />}
       {g.phase === 'robber' && robberHex !== null && <Sheet title="Take a card from" close={() => setRobberHex(null)}>
         <div class="row">{victims(robberHex).map((s) => <button class="go" style={{ background: colours[s] }} onClick={() => act({ t: 'robber', hex: robberHex, from: s })}>{g.players[s].name}</button>)}</div>
       </Sheet>}
-      {panel === 'help' && <Help close={() => setPanel(null)} />}
+      {panel === 'help' && <Help rule={g} close={() => setPanel(null)} />}
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><Log g={g} colours={colours} /></Sheet>}
       {panel === 'settings' && <Sheet title="Settings" close={() => setPanel(null)}>
         <ColourPicker seats={state.seats} you={me} send={send} />

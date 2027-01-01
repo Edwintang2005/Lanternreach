@@ -17,8 +17,9 @@ export const COST = {
 }
 export const LIMIT = { road: 15, town: 5, lighthouse: 4 }
 export const GOAL = 10
-export const HAND_LIMIT = 7
 export const SUPPLY = { min: 5, max: 99 }
+export const SAFE = [7, 9, 11, 13] // the most resources a hand can hold without losing any to a 7
+export const LOSS = [2, 3, 0] // bigger hands lose one in this many, so 2 is half. 0 for none
 export const TIMERS = [0, 30, 60, 90, 120, 180, 300] // seconds for each turn, 0 for no limit
 
 interface Dock { edge: number; res: number } // res -1 accepts anything
@@ -28,8 +29,10 @@ interface Player {
   omens: { type: Omen; turn: number }[]
   guards: number
 }
-export interface Settings { map: MapId; supply: number; timer: number } // supply is how many of each resource exist
-export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply, timer: 0 }
+/** What a 7 costs each player, from `SAFE` and `LOSS`. */
+export interface Penalty { safe: number; loss: number }
+export interface Settings extends Penalty { map: MapId; supply: number; timer: number } // supply is how many of each resource exist
+export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply, timer: 0, safe: 7, loss: 2 }
 /** Both sides are from the point of view of the player whose turn it is. Empty when others have proposed trades but that player has offered nothing. */
 export interface Deal { give: Hand; get: Hand }
 export interface Offer extends Deal { replies: Record<number, boolean>; counters: Record<number, Deal> }
@@ -38,7 +41,7 @@ export interface Roll { id: number; dice: [number, number]; gains: { seat: numbe
 interface Line { id: number; seat: number; text: string; inside?: { seats: number[]; text: string } }
 /** A dealt board, before anyone has built on it. */
 export type Layout = Pick<Game, 'map' | 'terrain' | 'nums' | 'docks'>
-export interface Game {
+export interface Game extends Penalty {
   map: MapId
   bank: Hand
   terrain: number[]
@@ -186,11 +189,11 @@ export function makeMap(map: MapId, rng: Rng): Layout {
   return { map, terrain, nums, docks }
 }
 
-export function newGame(names: string[], { map, supply }: Pick<Settings, 'map' | 'supply'>, rng: Rng, layout = makeMap(map, rng)): Game {
+export function newGame(names: string[], { map, supply, safe, loss }: Omit<Settings, 'timer'>, rng: Rng, layout = makeMap(map, rng)): Game {
   const first = Math.floor(rng() * names.length)
   const deck = Object.entries(MIX[map].deck).flatMap(([type, n]) => Array<Omen>(n).fill(type as Omen))
   return {
-    ...layout,
+    ...layout, safe, loss,
     bank: Array<number>(5).fill(supply),
     robber: -1,
     verts: MAPS[map].VERTS.map(() => null),
@@ -291,7 +294,7 @@ const say = (g: Game, seat: number, text: string, inside?: Line['inside']) => {
 export const named = (h: Hand) => list(h.flatMap((n, r) => (n ? [`${n} ${RES[r]}`] : [])))
 
 /** How many resources a hand of this size loses to a 7. */
-export const discard = (cards: number) => Math.floor(cards / 2)
+export const discard = (cards: number, { safe, loss }: Penalty) => (loss && cards > safe ? Math.floor(cards / loss) : 0)
 
 /** A trade needs something on each side, and its sender must hold what they give. */
 function checkDeal({ give, get }: Deal, hand: Hand) {
@@ -307,7 +310,7 @@ function rollDice(g: Game, rng: Rng) {
   g.roll = roll
   if (total === 7) {
     say(g, g.turn, 'rolled 7')
-    g.owes = g.players.flatMap((p, s) => (sum(p.hand) > HAND_LIMIT ? [s] : []))
+    g.owes = g.players.flatMap((p, s) => (discard(sum(p.hand), g) ? [s] : []))
     g.resume = 'main'
     g.phase = g.owes.length ? 'discard' : 'robber'
     return
@@ -417,7 +420,7 @@ export function apply(g: Game, seat: number, a: Action, rng: Rng) {
   const me = g.players[seat]
   if (a.t === 'discard') {
     need(g.phase === 'discard' && g.owes.includes(seat), 'You owe nothing')
-    need(isHand(a.cards) && sum(a.cards) === discard(sum(me.hand)) && has(me.hand, a.cards), `Choose ${discard(sum(me.hand))} resources`)
+    need(isHand(a.cards) && sum(a.cards) === discard(sum(me.hand), g) && has(me.hand, a.cards), `Choose ${discard(sum(me.hand), g)} resources`)
     pay(g, seat, a.cards)
     say(g, seat, `gave up ${named(a.cards)}`)
     g.owes = g.owes.filter((s) => s !== seat)
@@ -546,7 +549,7 @@ export function idleMove(g: Game, seat: number, rng: Rng): Action {
     case 'roll': return { t: 'roll' }
     case 'discard': {
       const left = [...g.players[seat].hand], cards = [0, 0, 0, 0, 0]
-      for (let i = discard(sum(left)); i > 0; i--) {
+      for (let i = discard(sum(left), g); i > 0; i--) {
         const r = left.indexOf(Math.max(...left))
         left[r]--
         cards[r]++

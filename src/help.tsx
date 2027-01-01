@@ -1,8 +1,12 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
-import { COST, GOAL, HAND_LIMIT } from '../shared/engine.ts'
-import type { Hand, Omen } from '../shared/engine.ts'
+import { COST, GOAL } from '../shared/engine.ts'
+import type { Hand, Omen, Penalty } from '../shared/engine.ts'
 import { Icon } from './icons.tsx'
+
+/** How much of a hand a 7 takes, in words. */
+export const share = (loss: number) => (loss === 2 ? 'half' : loss === 3 ? 'a third' : 'nothing')
+export const penalty = ({ safe, loss }: Penalty) => (loss ? `On a 7, anyone holding more than ${safe} resources gives up ${share(loss)}, rounded down.` : 'On a 7, nobody gives up resources.')
 
 export const OMENS: Record<Omen, [name: string, does: string]> = {
   guard: ['Guard', 'Move the robber and take a resource from someone beside it.'],
@@ -38,7 +42,7 @@ export function Sheet({ title, close, children }: { title: string; close?: () =>
   )
 }
 
-export const Help = ({ close }: { close: () => void }) => (
+export const Help = ({ rule, close }: { rule: Penalty; close: () => void }) => (
   <Sheet title="How to play" close={close}>
     <p>Be first to <b>{GOAL} light</b> on your own turn. A town is worth 1 and a lighthouse 2.</p>
     <h3>Getting started</h3>
@@ -54,7 +58,7 @@ export const Help = ({ close }: { close: () => void }) => (
       <li><b>Build</b> as much as you can pay for. Roads join your own roads and towns. A town needs a free corner on your road, at least two edges from any other town. A lighthouse replaces one of your towns.</li>
     </ul>
     <h3>The robber</h3>
-    <p>On a 7, anyone holding more than {HAND_LIMIT} resources gives up half, rounded down. Whoever rolled moves the robber. It blocks that island, and they take a resource from someone beside it.</p>
+    <p>{penalty(rule)} Whoever rolled moves the robber. It blocks that island, and they take a resource from someone beside it.</p>
     <h3>Cards</h3>
     <p>Play one a turn, before or after rolling, but not on the turn you buy it.</p>
     <ul class="help">{Object.values(OMENS).map(([name, does]) => <li><b>{name}:</b> {does}</li>)}</ul>

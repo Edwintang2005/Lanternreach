@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
-import { COST, DEFAULTS, GOAL, apply, bankRate, townSpots, roadSpots, has, idleMove, light, lighthouseSpots, makeMap, newGame, piecesLeft, pips, spanLength, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
+import { COST, DEFAULTS, GOAL, LOSS, SAFE, apply, bankRate, townSpots, roadSpots, has, idleMove, light, lighthouseSpots, makeMap, newGame, piecesLeft, pips, spanLength, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
 import type { Action, Game, Omen } from '../shared/engine.ts'
 
 const seeded = (s: number) => () => {
@@ -56,7 +56,7 @@ test('whole games finish with sound state and no leaked secrets', () => {
   const turns: number[] = []
   for (let seed = 0; seed < 150; seed++) {
     const rng = seeded(seed), n = 2 + (seed % (MAPS[map].seats - 1))
-    const g = newGame(['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n), { map, supply }, rng)
+    const g = newGame(['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n), { map, supply, safe: SAFE[seed % SAFE.length], loss: LOSS[(seed >> 2) % LOSS.length] }, rng)
     for (let i = 0; g.phase !== 'over'; i++) {
       assert.ok(i < 6000, `seed ${seed} stalled`)
       const s = waitingOn(g)[0]

@@ -32,7 +32,8 @@ When running locally, each browser tab is a separate player, so you can try a wh
 
 1. Open the site and sign in with the host passcode. You stay signed in for a week.
 2. Choose **Start a game**, then enter your name to take a seat.
-3. Pick a map. Five or six players need one of the larger maps. The background shows the board you'll play on, and each map suggests a bank size. You can also set a time limit for each turn.
+3. Pick a map. Five or six players need one of the larger maps. The background shows the board you'll play on, and each map suggests a bank size. You can also set how many resources a 7 costs, and a time limit for each turn.
+   The robber starts with Catan's rule: on a 7, anyone holding more than 7 resources loses half. You can raise the safe hand to 9, 11 or 13, or change the loss to a third or nothing. This helps most with five or six players, who lose about twice as many as four do under the standard rule.
 4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again.
 
 Good to know:

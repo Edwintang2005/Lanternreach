@@ -112,7 +112,7 @@ function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => voi
         {(host || you >= 0) && <GameSettings value={state.settings} players={seats.length} set={host ? (settings) => send({ t: 'settings', settings }) : undefined} />}
         {host && <HostControls playing={false} send={send} />}
       </section>
-      {help && <Help close={() => setHelp(false)} />}
+      {help && <Help rule={state.settings} close={() => setHelp(false)} />}
     </main>
   )
 }

@@ -1,0 +1,96 @@
+# Lanternreach
+
+An online board game for 2 to 4 players. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 light.
+
+Only the host can start a game. Friends join from an invite link, with no account needed.
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 22.12 or later.
+
+1. Install the packages:
+
+   ```bash
+   npm install
+   ```
+
+2. Create a file called `.dev.vars` in this folder, with a passcode of your choice:
+
+   ```
+   HOST_PASSCODE=choose-something
+   ```
+
+3. Start the game, then open <http://localhost:5173>:
+
+   ```bash
+   npm run dev
+   ```
+
+When running locally, each browser tab is a separate player, so you can try a whole game by yourself.
+
+## Host a game
+
+1. Open the site and sign in with the host passcode. You stay signed in for a week.
+2. Choose **Start a game**, then enter your name to take a seat.
+3. Pick the map and the size of the bank.
+4. Send the invite link to your friends. Start once everyone has joined.
+
+Good to know:
+
+- Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby.
+- Refreshing the page or losing connection keeps your seat, as long as you come back in the same browser.
+- If someone drops out, **Play on for** makes simple moves for them when it's their turn.
+- You can change the map and bank between games from the win screen.
+- Rooms are deleted after 48 hours without activity.
+
+The rules are in the game, under **How to play**.
+
+## Put it online
+
+The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/) and is built to fit the free plan.
+
+1. Create a Cloudflare account, then approve access for this computer:
+
+   ```bash
+   npx cf auth login
+   ```
+
+2. Create a file called `.env.live` with a passcode for the live site. Make it long, and different from your local one:
+
+   ```
+   HOST_PASSCODE=a-long-passcode-only-you-know
+   ```
+
+3. Publish. Use the same command for later updates:
+
+   ```bash
+   npm run deploy -- --secrets-file .env.live
+   ```
+
+Avoid publishing during a game, because it briefly disconnects everyone.
+
+## Passcodes
+
+- `.dev.vars` and `.env.live` are ignored by Git. Never commit them or put a passcode in the code.
+- To change the live passcode, edit `.env.live` and publish again. This signs out every host.
+- Each address gets about five attempts a minute.
+- If the passcode leaks, someone could start games on your Cloudflare account. They couldn't see your account or the hands in your games.
+
+## Working on the code
+
+| Folder | What's in it |
+| --- | --- |
+| `shared/` | Maps, rules and message types, used by both the browser and the server |
+| `worker/` | The host sign-in and the game rooms |
+| `src/` | The board, interface and sound |
+| `test/` | Rules tests, including hundreds of simulated games |
+
+```bash
+npm run check
+```
+
+```bash
+npm test
+```
+
+The server rolls the dice, checks every move and sends each player only what they're allowed to see.

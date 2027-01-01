@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { MAPS } from '../shared/board.ts'
+import type { MapId } from '../shared/board.ts'
+import { COST, DEFAULTS, GOAL, apply, bankRate, townSpots, roadSpots, has, idleMove, light, lighthouseSpots, newGame, piecesLeft, spanLength, viewFor, waitingOn } from '../shared/engine.ts'
+import type { Action, Game, Omen } from '../shared/engine.ts'
+
+const seeded = (s: number) => () => {
+  s = (s + 0x6d2b79f5) | 0
+  let t = Math.imul(s ^ (s >>> 15), 1 | s)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+
+function greedy(g: Game, s: number, rng: () => number): Action {
+  const { VERTS } = MAPS[g.map]
+  const p = g.players[s], left = piecesLeft(g, s)
+  const worth = (v: number) => VERTS[v].hexes.reduce((t, h) => t + 6 - Math.abs(7 - g.nums[h]), 0)
+  const best = (l: number[]) => l.reduce((a, b) => (worth(b) > worth(a) ? b : a))
+  if (g.phase === 'setup' && g.setupVert === null) return { t: 'town', at: best(townSpots(g, s, true)) }
+  if (g.phase !== 'main') return idleMove(g, s, rng)
+  if (g.freeRoads) return { t: 'road', at: roadSpots(g, s)[0] }
+  const spots = townSpots(g, s), up = lighthouseSpots(g, s), roads = roadSpots(g, s)
+  if (up.length && left.lighthouse && has(p.hand, COST.lighthouse)) return { t: 'lighthouse', at: best(up) }
+  if (spots.length && left.town && has(p.hand, COST.town)) return { t: 'town', at: best(spots) }
+  const card = g.played ? undefined : p.omens.find((o) => o.type !== 'keepsake' && o.turn < g.turnNo && (o.type !== 'windfall' || (g.bank[3] && g.bank[4])) && (o.type !== 'tailwind' || (roads.length && left.road)))
+  if (card) return { t: 'play', card: card.type as Omen, res: 3, res2: 4 }
+  if (g.deck.length && has(p.hand, COST.card)) return { t: 'omen' }
+  if (!spots.length && roads.length && left.road && has(p.hand, COST.road)) return { t: 'road', at: roads[Math.floor(rng() * roads.length)] }
+  const give = p.hand.findIndex((n, r) => n > bankRate(g, s, r))
+  const get = p.hand.indexOf(Math.min(...p.hand.filter((_, r) => g.bank[r])))
+  if (give >= 0 && g.bank[get]) return { t: 'bank', give, get }
+  return { t: 'end' }
+}
+
+test('each map has the expected shape', () => {
+  for (const [id, islands] of [['reach', 21], ['drift', 18]] as const) {
+    const { HEXES, COAST, EDGES } = MAPS[id]
+    assert.equal(HEXES.length, islands)
+    assert.equal(COAST.length, EDGES.filter((e) => e.hexes.length === 1).length - 6)
+  }
+})
+
+test('whole games finish with sound state and no leaked secrets', () => {
+  for (const map of Object.keys(MAPS) as MapId[]) for (const supply of [10, 20]) {
+  const turns: number[] = []
+  for (let seed = 0; seed < 150; seed++) {
+    const rng = seeded(seed), n = 2 + (seed % 3)
+    const g = newGame(['A', 'B', 'C', 'D'].slice(0, n), { map, supply }, rng)
+    for (let i = 0; g.phase !== 'over'; i++) {
+      assert.ok(i < 6000, `seed ${seed} stalled`)
+      const s = waitingOn(g)[0]
+      apply(g, s, greedy(g, s, rng), rng)
+      for (let r = 0; r < 5; r++) {
+        assert.ok(g.bank[r] >= 0 && g.players.every((p) => p.hand[r] >= 0))
+        assert.equal(g.bank[r] + g.players.reduce((t, p) => t + p.hand[r], 0), supply)
+      }
+    }
+    assert.ok(light(g, g.turn) >= GOAL)
+    turns.push(g.turnNo / n)
+  }
+  turns.sort((a, b) => a - b)
+  console.log(`${map}, bank of ${supply}: median ${turns[75].toFixed(0)} rounds, range ${turns[0].toFixed(0)} to ${turns[149].toFixed(0)}`)
+  }
+
+  const g = newGame(['A', 'B'], DEFAULTS, seeded(1))
+  g.players[1].hand = [1, 2, 3, 0, 0]
+  g.players[1].omens = [{ type: 'keepsake', turn: 0 }]
+  const v = viewFor(g, 0)
+  assert.equal(v.deck, 25)
+  assert.deepEqual([v.players[1].hand, v.players[1].omens, v.players[1].cards, v.players[1].light], [null, null, 6, 0])
+})
+
+test('a rival town cuts a span in two', () => {
+  const g = newGame(['A', 'B'], DEFAULTS, seeded(2))
+  const { HEXES, EDGES } = MAPS[g.map]
+  const ring = HEXES[0].verts
+  for (let i = 0; i < 5; i++) g.edges[EDGES.findIndex((e) => [e.a, e.b].includes(ring[i]) && [e.a, e.b].includes(ring[i + 1]))] = 0
+  assert.equal(spanLength(g, 0), 5)
+  g.verts[ring[2]] = { seat: 1, lit: 1 }
+  assert.equal(spanLength(g, 0), 3)
+})
+
+test('the turn player can take a counter-offer instead of their own terms', () => {
+  const g = newGame(['A', 'B'], DEFAULTS, seeded(3)), rng = seeded(4)
+  Object.assign(g, { phase: 'main', turn: 0 })
+  g.players[0].hand = [2, 0, 0, 0, 0]
+  g.players[1].hand = [0, 1, 0, 0, 0]
+  apply(g, 0, { t: 'offer', give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }, rng)
+  apply(g, 1, { t: 'counter', give: [0, 1, 0, 0, 0], get: [2, 0, 0, 0, 0] }, rng)
+  apply(g, 0, { t: 'accept', seat: 1 }, rng)
+  assert.deepEqual(g.players.map((p) => p.hand), [[0, 1, 0, 0, 0], [2, 0, 0, 0, 0]])
+})

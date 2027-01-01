@@ -1,0 +1,505 @@
+import { MAPS } from './board.ts'
+import type { MapId } from './board.ts'
+
+export const RES = ['wood', 'silk', 'honey', 'copper', 'crystal'] as const
+export type Hand = number[]
+export type Omen = 'stormcaller' | 'tailwind' | 'windfall' | 'festival' | 'keepsake'
+export type Rng = () => number
+
+export const COST = {
+  road: [1, 1, 0, 0, 0],
+  town: [1, 1, 1, 1, 0],
+  lighthouse: [0, 0, 0, 2, 3],
+  card: [0, 0, 1, 1, 1],
+}
+export const LIMIT = { road: 15, town: 5, lighthouse: 4 }
+export const GOAL = 10
+export const HAND_LIMIT = 7
+export const SUPPLY = { min: 5, max: 99 }
+export const MAX_SEATS = 4
+
+interface Dock { edge: number; res: number } // res -1 accepts anything
+interface Player {
+  name: string
+  hand: Hand
+  omens: { type: Omen; turn: number }[]
+  calls: number
+}
+export interface Settings { map: MapId; supply: number } // supply is how many of each resource exist
+export const DEFAULTS: Settings = { map: 'reach', supply: 20 }
+/** Both sides are from the point of view of the player whose turn it is. */
+export interface Deal { give: Hand; get: Hand }
+export interface Offer extends Deal { replies: Record<number, boolean>; counters: Record<number, Deal> }
+export interface Roll { id: number; dice: [number, number]; gains: { seat: number; hex: number; res: number; n: number }[] }
+export interface Game {
+  map: MapId
+  bank: Hand
+  terrain: number[]
+  nums: number[]
+  docks: Dock[]
+  storm: number // -1 is the Eye
+  verts: ({ seat: number; lit: 1 | 2 } | null)[]
+  edges: (number | null)[]
+  players: Player[]
+  first: number
+  setup: number
+  setupVert: number | null
+  turn: number
+  turnNo: number
+  phase: 'setup' | 'roll' | 'toll' | 'storm' | 'main' | 'over'
+  resume: 'roll' | 'main'
+  owes: number[]
+  deck: Omen[]
+  played: boolean
+  freeRoads: number
+  offer: Offer | null
+  span: { seat: number; len: number } | null
+  breaker: number | null
+  roll: Roll | null
+  log: { seat: number; text: string }[]
+}
+
+export type Action =
+  | { t: 'roll' } | { t: 'end' } | { t: 'omen' } | { t: 'withdraw' }
+  | { t: 'road'; at: number } | { t: 'town'; at: number } | { t: 'lighthouse'; at: number }
+  | { t: 'toll'; cards: Hand }
+  | { t: 'storm'; hex: number; from?: number }
+  | { t: 'play'; card: Omen; res?: number; res2?: number }
+  | { t: 'bank'; give: number; get: number }
+  | { t: 'offer'; give: Hand; get: Hand }
+  | { t: 'reply'; yes: boolean }
+  | { t: 'counter'; give: Hand; get: Hand } // from the sender's point of view
+  | { t: 'accept'; seat: number }
+
+export class RuleError extends Error {}
+const need = (ok: unknown, msg: string): void => { if (!ok) throw new RuleError(msg) }
+
+export const sum = (h: Hand) => h.reduce((a, b) => a + b, 0)
+export const has = (h: Hand, cost: Hand) => cost.every((n, i) => h[i] >= n)
+const add = (h: Hand, d: Hand, sign = 1) => d.forEach((n, i) => { h[i] += sign * n })
+
+/** Hands over up to `n` of a resource, as far as the bank can cover it. */
+function draw(g: Game, seat: number, res: number, n: number) {
+  const got = Math.min(n, g.bank[res])
+  g.bank[res] -= got
+  g.players[seat].hand[res] += got
+}
+function pay(g: Game, seat: number, cost: Hand) {
+  add(g.players[seat].hand, cost, -1)
+  add(g.bank, cost)
+}
+const isRes = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0 && (n as number) < 5
+const isHand = (h: unknown): h is Hand =>
+  Array.isArray(h) && h.length === 5 && h.every((n) => Number.isInteger(n) && n >= 0 && n < 100)
+
+function shuffle<T>(list: T[], rng: Rng): T[] {
+  const a = [...list]
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]]
+  }
+  return a
+}
+
+const MIX: Record<MapId, { terrain: number[]; nums: number[] }> = {
+  reach: {
+    terrain: [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4],
+    nums: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 11, 12],
+  },
+  drift: {
+    terrain: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4],
+    nums: [2, 3, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 12],
+  },
+}
+
+export function makeMap(map: MapId, rng: Rng): Pick<Game, 'map' | 'terrain' | 'nums' | 'docks'> {
+  const { COAST, EDGES } = MAPS[map]
+  const terrain = shuffle(MIX[map].terrain, rng)
+  const hot = (n: number) => n === 6 || n === 8
+  let nums: number[]
+  do nums = shuffle(MIX[map].nums, rng)
+  while (EDGES.some(({ hexes: [a, b] }) => b !== undefined && hot(nums[a]) && hot(nums[b])))
+  const kinds = shuffle([0, 1, 2, 3, 4, -1, -1, -1], rng)
+  const docks = kinds.map((res, i) => ({ res, edge: COAST[Math.floor((i * COAST.length) / kinds.length)] }))
+  return { map, terrain, nums, docks }
+}
+
+export function newGame(names: string[], { map, supply }: Settings, rng: Rng): Game {
+  const first = Math.floor(rng() * names.length)
+  const deck: Omen[] = [
+    ...Array<Omen>(13).fill('stormcaller'), ...Array<Omen>(4).fill('keepsake'),
+    ...Array<Omen>(3).fill('tailwind'), ...Array<Omen>(3).fill('windfall'), ...Array<Omen>(2).fill('festival'),
+  ]
+  return {
+    ...makeMap(map, rng),
+    bank: Array<number>(5).fill(supply),
+    storm: -1,
+    verts: MAPS[map].VERTS.map(() => null),
+    edges: MAPS[map].EDGES.map(() => null),
+    players: names.map((name) => ({ name, hand: [0, 0, 0, 0, 0], omens: [], calls: 0 })),
+    first, setup: 0, setupVert: null,
+    turn: first, turnNo: 0, phase: 'setup', resume: 'main',
+    owes: [], deck: shuffle(deck, rng), played: false, freeRoads: 0,
+    offer: null, span: null, breaker: null, roll: null,
+    log: [{ seat: first, text: 'places the first town' }],
+  }
+}
+
+type Built = Pick<Game, 'map' | 'verts' | 'edges'>
+
+export const townSpots = (g: Built, seat: number, setup = false) =>
+  MAPS[g.map].VERTS.flatMap((v, i) =>
+    !g.verts[i] && v.edges.every((e) => !g.verts[MAPS[g.map].across(e, i)]) && (setup || v.edges.some((e) => g.edges[e] === seat)) ? [i] : [])
+
+export const roadSpots = (g: Built, seat: number, setupVert: number | null = null) =>
+  MAPS[g.map].EDGES.flatMap((e, i) => {
+    if (g.edges[i] !== null) return []
+    if (setupVert !== null) return e.a === setupVert || e.b === setupVert ? [i] : []
+    const joins = [e.a, e.b].some((v) => {
+      const owner = g.verts[v]?.seat
+      return owner === seat || (owner === undefined && MAPS[g.map].VERTS[v].edges.some((n) => g.edges[n] === seat))
+    })
+    return joins ? [i] : []
+  })
+
+export const lighthouseSpots = (g: Built, seat: number) =>
+  g.verts.flatMap((b, i) => (b?.seat === seat && b.lit === 1 ? [i] : []))
+
+export const piecesLeft = (g: Built, seat: number) => ({
+  road: LIMIT.road - g.edges.filter((s) => s === seat).length,
+  town: LIMIT.town - g.verts.filter((b) => b?.seat === seat && b.lit === 1).length,
+  lighthouse: LIMIT.lighthouse - g.verts.filter((b) => b?.seat === seat && b.lit === 2).length,
+})
+
+export function bankRate(g: Built & Pick<Game, 'docks'>, seat: number, res: number) {
+  let rate = 4
+  for (const d of g.docks) {
+    const { a, b } = MAPS[g.map].EDGES[d.edge]
+    if (g.verts[a]?.seat !== seat && g.verts[b]?.seat !== seat) continue
+    if (d.res === res) rate = 2
+    else if (d.res === -1) rate = Math.min(rate, 3)
+  }
+  return rate
+}
+
+export const stormVictims = (g: Built, hex: number, seat: number, cards: (s: number) => number) =>
+  [...new Set(MAPS[g.map].HEXES[hex].verts.flatMap((v) => g.verts[v]?.seat ?? []))].filter((s) => s !== seat && cards(s) > 0)
+
+export function spanLength(g: Built, seat: number) {
+  const { VERTS, across } = MAPS[g.map]
+  const used = new Set<number>()
+  const walk = (v: number): number => {
+    let best = 0
+    if (g.verts[v] && g.verts[v].seat !== seat && used.size) return 0
+    for (const e of VERTS[v].edges) {
+      if (g.edges[e] !== seat || used.has(e)) continue
+      used.add(e)
+      best = Math.max(best, 1 + walk(across(e, v)))
+      used.delete(e)
+    }
+    return best
+  }
+  return Math.max(...VERTS.map((_, v) => walk(v)))
+}
+
+export function light(g: Game, seat: number, hidden = true) {
+  let n = g.verts.reduce((t, b) => t + (b?.seat === seat ? b.lit : 0), 0)
+  if (g.span?.seat === seat) n += 2
+  if (g.breaker === seat) n += 2
+  if (hidden) n += g.players[seat].omens.filter((o) => o.type === 'keepsake').length
+  return n
+}
+
+function rescoreSpan(g: Game) {
+  const lens = g.players.map((_, s) => spanLength(g, s))
+  const best = Math.max(...lens)
+  const holder = g.span?.seat
+  if (best < 5) g.span = null
+  else if (holder !== undefined && lens[holder] === best) g.span = { seat: holder, len: best }
+  else {
+    const top = lens.flatMap((l, s) => (l === best ? [s] : []))
+    g.span = top.length === 1 ? { seat: top[0], len: best } : null
+  }
+  if (g.span && g.span.seat !== holder) say(g, g.span.seat, 'now holds the Long Span')
+}
+
+const say = (g: Game, seat: number, text: string) => {
+  g.log.push({ seat, text })
+  if (g.log.length > 60) g.log.shift()
+}
+
+/** How many resources a hand of this size loses to the storm. */
+export const toll = (cards: number) => Math.floor(cards / 2)
+
+/** A trade needs something on each side, and its sender must hold what they give. */
+function checkDeal({ give, get }: Deal, hand: Hand) {
+  need(isHand(give) && isHand(get) && sum(give) && sum(get), 'Offer something and ask for something')
+  need(give.every((n, i) => !n || !get[i]), 'You can’t ask for what you’re giving')
+  need(has(hand, give), 'You don’t have those resources')
+}
+
+function rollDice(g: Game, rng: Rng) {
+  const dice: [number, number] = [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)]
+  const total = dice[0] + dice[1]
+  const roll: Roll = { id: (g.roll?.id ?? 0) + 1, dice, gains: [] }
+  g.roll = roll
+  if (total === 7) {
+    say(g, g.turn, 'rolled 7')
+    g.owes = g.players.flatMap((p, s) => (sum(p.hand) > HAND_LIMIT ? [s] : []))
+    g.resume = 'main'
+    g.phase = g.owes.length ? 'toll' : 'storm'
+    return
+  }
+  const due = MAPS[g.map].HEXES.flatMap((h, hex) =>
+    g.nums[hex] !== total || g.storm === hex ? [] : h.verts.flatMap((v) => {
+      const b = g.verts[v]
+      return b ? [{ seat: b.seat, hex, res: g.terrain[hex], n: b.lit as number }] : []
+    }))
+  const short: string[] = []
+  RES.forEach((name, res) => {
+    const claims = due.filter((d) => d.res === res)
+    if (claims.reduce((t, c) => t + c.n, 0) > g.bank[res]) {
+      short.push(name)
+      // If several players are owed more than is left, nobody is paid. One player takes what remains.
+      if (new Set(claims.map((c) => c.seat)).size > 1) return
+    }
+    for (const c of claims) {
+      const n = Math.min(c.n, g.bank[res])
+      if (!n) continue
+      draw(g, c.seat, res, n)
+      roll.gains.push({ ...c, n })
+    }
+  })
+  say(g, g.turn, `rolled ${total}${short.length ? `, but the bank ran short of ${short.join(' and ')}` : ''}`)
+  g.phase = 'main'
+}
+
+function build(g: Game, seat: number, kind: 'road' | 'town' | 'lighthouse', at: number) {
+  const setup = g.phase === 'setup'
+  need(setup || g.phase === 'main', 'You can build after rolling')
+  const spots = kind === 'road' ? roadSpots(g, seat, setup ? g.setupVert : null)
+    : kind === 'town' ? townSpots(g, seat, setup) : lighthouseSpots(g, seat)
+  if (setup) need(kind === (g.setupVert === null ? 'town' : 'road'), 'Place a town, then a road beside it')
+  need(spots.includes(at), `You can’t place a ${kind} there`)
+  need(piecesLeft(g, seat)[kind] > 0, `You have no ${kind}s left`)
+  const free = setup || (kind === 'road' && g.freeRoads > 0)
+  if (!free) {
+    need(has(g.players[seat].hand, COST[kind]), `You can’t afford a ${kind}`)
+    pay(g, seat, COST[kind])
+  }
+  if (kind === 'road') g.edges[at] = seat
+  else g.verts[at] = { seat, lit: kind === 'town' ? 1 : 2 }
+  if (kind === 'road' && g.freeRoads) g.freeRoads = roadSpots(g, seat).length && piecesLeft(g, seat).road ? g.freeRoads - 1 : 0
+  if (!setup) {
+    say(g, seat, kind === 'lighthouse' ? 'raised a lighthouse' : `built a ${kind}`)
+    return rescoreSpan(g)
+  }
+  const n = g.players.length
+  if (kind === 'town') {
+    g.setupVert = at
+    if (g.setup >= n) for (const h of MAPS[g.map].VERTS[at].hexes) draw(g, seat, g.terrain[h], 1)
+    return
+  }
+  g.setupVert = null
+  g.setup++
+  if (g.setup === 2 * n) {
+    g.phase = 'roll'
+    g.turn = g.first
+  } else g.turn = (g.first + (g.setup < n ? g.setup : 2 * n - 1 - g.setup)) % n
+}
+
+function playOmen(g: Game, seat: number, a: Extract<Action, { t: 'play' }>) {
+  need(g.phase === 'main' || (g.phase === 'roll' && a.card === 'stormcaller'), 'You can’t play that now')
+  need(!g.played, 'Only one card each turn')
+  need(a.card !== 'keepsake', 'Keepsakes count by themselves')
+  const me = g.players[seat]
+  const i = me.omens.findIndex((o) => o.type === a.card && o.turn < g.turnNo)
+  need(i >= 0, 'You can’t play that card yet')
+  if (a.card === 'stormcaller') {
+    me.calls++
+    if (me.calls >= 3 && (g.breaker === null || me.calls > g.players[g.breaker].calls) && g.breaker !== seat) {
+      g.breaker = seat
+      say(g, seat, 'is now the Stormbreaker')
+    }
+    g.resume = g.phase as 'roll' | 'main'
+    g.phase = 'storm'
+  } else if (a.card === 'tailwind') {
+    need(roadSpots(g, seat).length && piecesLeft(g, seat).road, 'You have nowhere to build a road')
+    g.freeRoads = Math.min(2, piecesLeft(g, seat).road)
+  } else if (a.card === 'windfall') {
+    need(isRes(a.res) && isRes(a.res2), 'Choose two resources')
+    need(g.bank[a.res!] > 0 && g.bank[a.res2!] > (a.res === a.res2 ? 1 : 0), 'The bank doesn’t have those')
+    draw(g, seat, a.res!, 1)
+    draw(g, seat, a.res2!, 1)
+  } else {
+    need(isRes(a.res), 'Choose a resource')
+    g.players.forEach((p, s) => {
+      const n = s === seat ? 0 : p.hand[a.res!]
+      p.hand[a.res!] -= n
+      me.hand[a.res!] += n
+    })
+  }
+  me.omens.splice(i, 1)
+  g.played = true
+  say(g, seat, `played ${a.card === 'festival' ? `Lantern Festival for ${RES[a.res!]}` : a.card[0].toUpperCase() + a.card.slice(1)}`)
+}
+
+/** Applies one action, changing `g`. Throws RuleError, in which case the caller must discard `g`. */
+export function apply(g: Game, seat: number, a: Action, rng: Rng) {
+  need(g.phase !== 'over', 'The game is over')
+  const me = g.players[seat]
+  if (a.t === 'toll') {
+    need(g.phase === 'toll' && g.owes.includes(seat), 'You owe nothing')
+    need(isHand(a.cards) && sum(a.cards) === toll(sum(me.hand)) && has(me.hand, a.cards), `Choose ${toll(sum(me.hand))} resources`)
+    pay(g, seat, a.cards)
+    g.owes = g.owes.filter((s) => s !== seat)
+    if (!g.owes.length) g.phase = 'storm'
+    return
+  }
+  if (a.t === 'reply') {
+    need(g.offer && seat !== g.turn, 'There is no offer to answer')
+    need(!a.yes || has(me.hand, g.offer!.get), 'You don’t have those cards')
+    g.offer!.replies[seat] = !!a.yes
+    delete g.offer!.counters[seat]
+    return
+  }
+  if (a.t === 'counter') {
+    need(g.offer && seat !== g.turn, 'There is no offer to answer')
+    checkDeal(a, me.hand)
+    delete g.offer!.replies[seat]
+    g.offer!.counters[seat] = { give: a.get, get: a.give }
+    return
+  }
+  need(seat === g.turn, 'It isn’t your turn')
+  switch (a.t) {
+    case 'road': case 'town': case 'lighthouse':
+      build(g, seat, a.t, a.at)
+      break
+    case 'roll':
+      need(g.phase === 'roll', 'You have already rolled')
+      rollDice(g, rng)
+      break
+    case 'storm': {
+      need(g.phase === 'storm', 'The storm isn’t moving')
+      need(Number.isInteger(a.hex) && a.hex >= 0 && a.hex < g.terrain.length && a.hex !== g.storm, 'Move the storm to a different island')
+      const victims = stormVictims(g, a.hex, seat, (s) => sum(g.players[s].hand))
+      if (victims.length) {
+        need(victims.includes(a.from!), 'Choose who to take a card from')
+        const hand = g.players[a.from!].hand
+        const pile = hand.flatMap((n, r) => Array<number>(n).fill(r))
+        const r = pile[Math.floor(rng() * pile.length)]
+        hand[r]--
+        me.hand[r]++
+        say(g, seat, `sent the storm and took a card from ${g.players[a.from!].name}`)
+      } else say(g, seat, 'moved the storm')
+      g.storm = a.hex
+      g.phase = g.resume
+      break
+    }
+    case 'play':
+      playOmen(g, seat, a)
+      break
+    default:
+      need(g.phase === 'main', 'Roll first')
+      mainAction(g, seat, a)
+  }
+  if (g.phase !== 'setup' && light(g, g.turn) >= GOAL) {
+    g.phase = 'over'
+    g.offer = null
+    say(g, g.turn, 'lit the Reach and won')
+  }
+}
+
+function mainAction(g: Game, seat: number, a: Action) {
+  const me = g.players[seat]
+  switch (a.t) {
+    case 'omen':
+      need(g.deck.length, 'There are no cards left')
+      need(has(me.hand, COST.card), 'You can’t afford a card')
+      pay(g, seat, COST.card)
+      me.omens.push({ type: g.deck.pop()!, turn: g.turnNo })
+      say(g, seat, 'bought a card')
+      break
+    case 'bank': {
+      need(isRes(a.give) && isRes(a.get) && a.give !== a.get, 'Choose two different resources')
+      const rate = bankRate(g, seat, a.give)
+      need(me.hand[a.give] >= rate, `You need ${rate} ${RES[a.give]}`)
+      need(g.bank[a.get] > 0, `The bank has no ${RES[a.get]} left`)
+      me.hand[a.give] -= rate
+      g.bank[a.give] += rate
+      draw(g, seat, a.get, 1)
+      say(g, seat, `traded ${rate} ${RES[a.give]} for 1 ${RES[a.get]}`)
+      break
+    }
+    case 'offer':
+      checkDeal(a, me.hand)
+      g.offer = { give: a.give, get: a.get, replies: {}, counters: {} }
+      break
+    case 'withdraw':
+      g.offer = null
+      break
+    case 'accept': {
+      const deal = g.offer?.counters[a.seat] ?? (g.offer?.replies[a.seat] ? g.offer : null)
+      need(deal, 'They haven’t agreed')
+      const { give, get } = deal!
+      const them = g.players[a.seat]
+      need(has(me.hand, give) && has(them.hand, get), 'Someone no longer has those cards')
+      add(me.hand, give, -1); add(them.hand, give)
+      add(them.hand, get, -1); add(me.hand, get)
+      g.offer = null
+      say(g, seat, `traded with ${them.name}`)
+      break
+    }
+    case 'end':
+      Object.assign(g, { offer: null, freeRoads: 0, played: false, phase: 'roll', turn: (g.turn + 1) % g.players.length, turnNo: g.turnNo + 1 })
+      break
+    default:
+      throw new RuleError('Unknown action')
+  }
+}
+
+/** The seats the game is waiting for. */
+export const waitingOn = (g: Pick<Game, 'phase' | 'owes' | 'turn'>) =>
+  g.phase === 'over' ? [] : g.phase === 'toll' ? g.owes : [g.turn]
+
+/** The simplest legal move, used to keep a game going when someone has dropped out. */
+export function idleMove(g: Game, seat: number, rng: Rng): Action {
+  const pick = (list: number[]) => list[Math.floor(rng() * list.length)]
+  switch (g.phase) {
+    case 'setup':
+      return g.setupVert === null ? { t: 'town', at: pick(townSpots(g, seat, true)) } : { t: 'road', at: pick(roadSpots(g, seat, g.setupVert)) }
+    case 'roll': return { t: 'roll' }
+    case 'toll': {
+      const left = [...g.players[seat].hand], cards = [0, 0, 0, 0, 0]
+      for (let i = toll(sum(left)); i > 0; i--) {
+        const r = left.indexOf(Math.max(...left))
+        left[r]--
+        cards[r]++
+      }
+      return { t: 'toll', cards }
+    }
+    case 'storm': {
+      const hex = pick(g.terrain.flatMap((_, i) => (i === g.storm ? [] : [i])))
+      return { t: 'storm', hex, from: stormVictims(g, hex, seat, (s) => sum(g.players[s].hand))[0] }
+    }
+    default: return { t: 'end' }
+  }
+}
+
+/** What one player may see: other hands, other omens and the deck order are left out. */
+export function viewFor(g: Game, me: number) {
+  const over = g.phase === 'over'
+  return {
+    ...g,
+    deck: g.deck.length,
+    players: g.players.map((p, s) => ({
+      name: p.name, calls: p.calls,
+      cards: sum(p.hand), omenCount: p.omens.length,
+      hand: s === me ? p.hand : null,
+      omens: s === me || over ? p.omens : null,
+      light: light(g, s, s === me || over),
+      span: spanLength(g, s),
+    })),
+  }
+}
+export type View = ReturnType<typeof viewFor>

@@ -1,0 +1,119 @@
+import '@fontsource/caprasimo'
+import '@fontsource-variable/figtree'
+import './style.css'
+import { render } from 'preact'
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { MAPS } from '../shared/board.ts'
+import { MAX_SEATS, makeMap } from '../shared/engine.ts'
+import type { FromClient, RoomState } from '../shared/messages.ts'
+import { Board, COLOURS, Sky } from './board.tsx'
+import { GameSettings } from './settings.tsx'
+import { Table } from './table.tsx'
+import { useRoom } from './net.ts'
+
+/** A quiet map behind the landing page and lobby. */
+function Backdrop() {
+  const scene = useMemo(() => {
+    const { HEXES, VERTS } = MAPS.reach
+    const at = (h: number, i: number) => HEXES[h].verts[i]
+    const lit = new Map([[at(3, 0), 0], [at(8, 2), 1], [at(14, 4), 2], [at(16, 1), 3]])
+    return { ...makeMap('reach', Math.random), storm: -1, edges: [], verts: VERTS.map((_, v) => (lit.has(v) ? { seat: lit.get(v)!, lit: (v % 2 ? 1 : 2) as 1 | 2 } : null)) }
+  }, [])
+  return <div class="backdrop" inert><Board game={scene} /></div>
+}
+
+function Home() {
+  const [host, setHost] = useState<boolean>()
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { fetch('/api/host').then((r) => r.json()).then((yes: boolean) => setHost(yes)) }, [])
+
+  const post = async (path: string, body?: string) => {
+    setBusy(true)
+    setError('')
+    const res = await fetch(path, { method: 'POST', body }).catch(() => null)
+    setBusy(false)
+    if (res?.ok) return res
+    setError(res ? await res.text() : 'Can’t reach the server')
+    if (res?.status === 403) setHost(false)
+  }
+  const signIn = async (e: SubmitEvent) => {
+    e.preventDefault()
+    if (await post('/api/login', String(new FormData(e.target as HTMLFormElement).get('passcode')))) setHost(true)
+  }
+  const start = async () => {
+    const res = await post('/api/rooms')
+    if (res) location.href = `/r/${await res.json()}`
+  }
+  return (
+    <main class="gate">
+      <Backdrop />
+      <section class="paper hero">
+        <h1>Lanternreach</h1>
+        <p>Settle the floating isles, string roads through the cloud and be the first to light the Reach.</p>
+        {host && <button class="go" disabled={busy} onClick={start}>Start a game</button>}
+        {host === false && <>
+          <p class="quiet">Joining friends? Open the invite link your host sent you.</p>
+          <form onSubmit={signIn}>
+            <label>Host passcode<input name="passcode" type="password" autocomplete="current-password" required /></label>
+            <button class="go" disabled={busy}>Sign in</button>
+          </form>
+        </>}
+        {error && <p class="bad" role="alert">{error}</p>}
+      </section>
+    </main>
+  )
+}
+
+function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => void }) {
+  const [copied, setCopied] = useState(false)
+  const { you, host, seats, started } = state
+  const join = (e: SubmitEvent) => {
+    e.preventDefault()
+    send({ t: 'join', name: String(new FormData(e.target as HTMLFormElement).get('name')) })
+  }
+  const copy = async () => {
+    await navigator.clipboard.writeText(location.href)
+    setCopied(true)
+  }
+  if (started) return <Notice text="This game has already started. Ask your host for the next one." />
+  return (
+    <main class="gate">
+      <Backdrop />
+      <section class="paper hero">
+        <h1>Lanternreach</h1>
+        <ul class="seats">
+          {Array.from({ length: MAX_SEATS }, (_, i) => seats[i]
+            ? <li style={{ '--c': COLOURS[i] }}><i />{seats[i].name}{i === you && ' (you)'}{!seats[i].online && <small>away</small>}
+                {host && i !== you && <button class="link" onClick={() => send({ t: 'remove', seat: i })}>Remove</button>}</li>
+            : <li class="empty"><i />Open seat</li>)}
+        </ul>
+        {you < 0 && seats.length < MAX_SEATS && <form onSubmit={join}><label>Your name<input name="name" maxLength={16} autocomplete="nickname" required /></label><button class="go">Join</button></form>}
+        {(host || you >= 0) && <GameSettings value={state.settings} set={host ? (settings) => send({ t: 'settings', settings }) : undefined} />}
+        {host && <button class="plain" onClick={copy}>{copied ? 'Invite link copied' : 'Copy invite link'}</button>}
+        {host && you >= 0 && <button class="go" disabled={seats.length < 2} onClick={() => send({ t: 'start' })}>{seats.length < 2 ? 'Waiting for another player' : `Start with ${seats.length} players`}</button>}
+        {!host && you >= 0 && <p class="quiet">You’re in. Your host will start the game.</p>}
+      </section>
+    </main>
+  )
+}
+
+const Notice = ({ text }: { text: string }) => (
+  <main class="gate"><Backdrop /><section class="paper hero"><h1>Lanternreach</h1><p>{text}</p></section></main>
+)
+
+function Game({ code }: { code: string }) {
+  const { state, online, error, closed, send } = useRoom(code)
+  if (closed) return <Notice text={closed} />
+  if (!state) return <Notice text="Finding your game…" />
+  return (
+    <>
+      {state.game ? <Table state={state} game={state.game} send={send} /> : <Lobby state={state} send={send} />}
+      {!online && <p class="toast">Connection lost. Reconnecting…</p>}
+      {online && error && <p class="toast" role="alert">{error.text}</p>}
+    </>
+  )
+}
+
+const code = location.pathname.match(/^\/r\/([0-9a-f]{24})$/)?.[1]
+render(<><Sky />{code ? <Game code={code} /> : <Home />}</>, document.getElementById('app')!)

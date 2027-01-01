@@ -50,7 +50,10 @@ function Home() {
   }
   const start = async () => {
     const res = await post('/api/rooms')
-    if (res) location.href = `/r/${await res.json()}`
+    if (!res) return
+    const { code, token } = await res.json() as { code: string; token: string }
+    store.setItem(code, token) // this browser is the game's host
+    location.href = `/r/${code}`
   }
   return (
     <main class="gate">

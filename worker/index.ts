@@ -48,15 +48,10 @@ export default {
     if (route === 'POST /api/rooms') {
       if (!(await isHost(req, env))) return new Response('Only the host can start a game', { status: 403 })
       const code = hex(crypto.getRandomValues(new Uint8Array(12)).buffer)
-      await env.ROOMS.getByName(code).create()
-      return Response.json(code)
+      return Response.json({ code, token: await env.ROOMS.getByName(code).create() })
     }
     const code = pathname.match(/^\/api\/rooms\/([0-9a-f]{24})$/)?.[1]
-    if (code && req.headers.get('Upgrade') === 'websocket') {
-      const headers = new Headers(req.headers)
-      headers.set('X-Host', String(await isHost(req, env)))
-      return env.ROOMS.getByName(code).fetch(new Request(req, { headers }))
-    }
+    if (code && req.headers.get('Upgrade') === 'websocket') return env.ROOMS.getByName(code).fetch(req)
     return new Response('Not found', { status: 404 })
   },
 } satisfies ExportedHandler<Env>

@@ -7,13 +7,14 @@ import type { FromClient, FromServer } from '../shared/messages.ts'
 import type { Env } from './index.ts'
 
 interface State {
+  host: string // the token of whoever created the room, which is also their seat's token if they play
   seats: { name: string; token: string; colour: number; ready: boolean; lapsed?: boolean }[] // lapsed: disconnected, and already waited for once
   settings: Settings
   layout: Layout
   game: Game | null
   clock: { stage: string; limit: number; ends: number } | null
 }
-interface Conn { host: boolean; token?: string }
+interface Conn { token?: string }
 
 const KEEP = 48 * 3600 * 1000
 const AWAY = 120 // seconds the game waits for someone who has lost connection, when there is no turn timer
@@ -39,12 +40,15 @@ export class Room extends DurableObject<Env> {
         this.state.game = { ...game, safe: game.safe ?? DEFAULTS.safe, loss: game.loss ?? DEFAULTS.loss, goal: DEFAULTS.goal }
       }
       this.state?.seats.forEach((s, i) => { s.colour ??= i; s.ready ??= false })
+      if (this.state) this.state.host ??= this.state.seats[0]?.token ?? crypto.randomUUID() // the host is nearly always first to sit down
       if (this.state) { this.state.settings = { ...DEFAULTS, ...this.state.settings }; this.state.clock ??= null; this.state.layout ??= makeMap(this.state.settings.map, rng) }
     })
   }
 
   async create() {
-    await this.save({ seats: [], settings: DEFAULTS, layout: makeMap(DEFAULTS.map, rng), game: null, clock: null })
+    const host = crypto.randomUUID()
+    await this.save({ host, seats: [], settings: DEFAULTS, layout: makeMap(DEFAULTS.map, rng), game: null, clock: null })
+    return host
   }
 
   private async save(state: State) {
@@ -86,7 +90,7 @@ export class Room extends DurableObject<Env> {
     await this.ctx.storage.deleteAll()
   }
 
-  async fetch(req: Request) {
+  async fetch() {
     const { 0: client, 1: server } = new WebSocketPair()
     if (!this.state) {
       server.accept()
@@ -94,7 +98,7 @@ export class Room extends DurableObject<Env> {
       return new Response(null, { status: 101, webSocket: client })
     }
     this.ctx.acceptWebSocket(server)
-    server.serializeAttachment({ host: req.headers.get('X-Host') === 'true' } satisfies Conn)
+    server.serializeAttachment({} satisfies Conn)
     return new Response(null, { status: 101, webSocket: client })
   }
 
@@ -125,13 +129,15 @@ export class Room extends DurableObject<Env> {
   private handle(state: State, ws: WebSocket, m: FromClient) {
     const conn = ws.deserializeAttachment() as Conn
     const seat = state.seats.findIndex((s) => s.token === conn.token)
-    const hostOnly = () => { if (!conn.host) throw new RuleError('Only the host can do that') }
+    const host = conn.token === state.host
+    const hostOnly = () => { if (!host) throw new RuleError('Only the host can do that') }
     const lobbyOnly = () => { if (state.game) throw new RuleError('This game has already started') }
     const seated = () => { if (seat < 0) throw new RuleError('You aren’t in this game') }
     switch (m.t) {
       case 'hello':
+        if (m.token === state.host) ws.serializeAttachment({ token: m.token } satisfies Conn)
         for (const s of state.seats) if (s.token === m.token) {
-          ws.serializeAttachment({ ...conn, token: m.token })
+          ws.serializeAttachment({ token: m.token } satisfies Conn)
           s.lapsed = false
         }
         return
@@ -142,9 +148,9 @@ export class Room extends DurableObject<Env> {
         const name = [...String(m.name).replace(/[\p{C}\u115f\u1160\u3164\uffa0]/gu, '').trim()].slice(0, 16).join('') // no invisible characters
         if (!name) throw new RuleError('Enter a name')
         if (state.seats.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new RuleError('Someone already has that name')
-        const token = crypto.randomUUID()
+        const token = host ? state.host : crypto.randomUUID()
         state.seats.push({ name, token, ready: false, colour: COLOURS.findIndex((_, c) => state.seats.every((s) => s.colour !== c)) })
-        ws.serializeAttachment({ ...conn, token })
+        ws.serializeAttachment({ token } satisfies Conn)
         return this.send(ws, { t: 'token', token })
       }
       case 'remove': {
@@ -224,18 +230,17 @@ export class Room extends DurableObject<Env> {
 
   private broadcast(closing?: WebSocket) {
     if (!this.state) return
-    const { seats, settings, layout, game, clock } = this.state
-    const hosts = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment() as Conn).filter((c) => c.host).map((c) => c.token)
+    const { host, seats, settings, layout, game, clock } = this.state
     const list = seats.map((s) => {
       const online = this.online(s.token, closing)
-      return { name: s.name, online, colour: s.colour, ready: s.ready && online, host: hosts.includes(s.token) }
+      return { name: s.name, online, colour: s.colour, ready: s.ready && online, host: s.token === host }
     })
     const left = clock && Math.max(0, clock.ends - Date.now())
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === closing) continue
-      const { host, token } = ws.deserializeAttachment() as Conn
+      const { token } = ws.deserializeAttachment() as Conn
       const you = seats.findIndex((s) => s.token === token)
-      this.send(ws, { t: 'state', you, host, seats: list, settings, layout, left, started: !!game, game: game && you >= 0 ? viewFor(game, you) : null })
+      this.send(ws, { t: 'state', you, host: token === host, seats: list, settings, layout, left, started: !!game, game: game && you >= 0 ? viewFor(game, you) : null })
     }
   }
 

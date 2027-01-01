@@ -25,6 +25,14 @@ export const ColourPicker = ({ seats, you, send }: { seats: RoomState['seats']; 
   </fieldset>
 )
 
+/** Ends the game being played, or closes the room for everyone. */
+export const HostControls = ({ playing, send }: { playing: boolean; send: (m: FromClient) => void }) => (
+  <div class="row">
+    {playing && <button class="plain" onClick={() => { if (confirm('End this game for everyone? Nobody wins, and everyone goes back to the lobby.')) send({ t: 'lobby' }) }}>End game</button>}
+    <button class="plain" onClick={() => { if (confirm('Close this room for everyone? It is deleted for good and the invite link stops working.')) send({ t: 'close' }) }}>Close room</button>
+  </div>
+)
+
 const limit = (seconds: number) => (!seconds ? 'No limit' : seconds < 120 ? `${seconds} seconds` : `${seconds / 60} minutes`)
 
 /** Map, bank and timer for the next game. Everyone sees them; only the host gets `set`. */

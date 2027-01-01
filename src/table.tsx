@@ -10,7 +10,7 @@ import type { FromClient, RoomState } from '../shared/messages.ts'
 import { Board, islandOnScreen } from './board.tsx'
 import type { Targets } from './board.tsx'
 import { Icon } from './icons.tsx'
-import { ColourPicker } from './settings.tsx'
+import { ColourPicker, HostControls } from './settings.tsx'
 import { useMute, useSounds } from './sound.ts'
 import { Victory } from './victory.tsx'
 
@@ -328,6 +328,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       {panel === 'settings' && <Sheet title="Settings" close={() => setPanel(null)}>
         <ColourPicker seats={state.seats} you={me} send={send} />
         <button class="plain" aria-pressed={!muted} onClick={toggleMute}>Sound is {muted ? 'off' : 'on'}</button>
+        {state.host && <><h3>Host</h3><HostControls playing send={send} /></>}
       </Sheet>}
       {panel === 'trade' && main && !g.offer && <Trade g={g} me={me} act={act} close={() => setPanel(null)} />}
       {(panel === 'windfall' || panel === 'festival') && <Choose title={OMENS[panel][0]} note={OMENS[panel][1]} count={panel === 'windfall' ? 2 : 1} bank={panel === 'windfall' ? g.bank : undefined} close={() => setPanel(null)}

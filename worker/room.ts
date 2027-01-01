@@ -65,8 +65,12 @@ export class Room extends DurableObject<Env> {
       await this.save(next)
       return this.broadcast()
     }
-    for (const ws of this.ctx.getWebSockets()) ws.close(4004, 'This game has expired')
+    await this.close('This game has expired')
+  }
+
+  private async close(reason: string) {
     this.state = undefined
+    for (const ws of this.ctx.getWebSockets()) ws.close(4004, reason)
     await this.ctx.storage.deleteAll()
   }
 
@@ -86,8 +90,9 @@ export class Room extends DurableObject<Env> {
     if (!this.state || typeof raw !== 'string' || raw.length > 2000) return
     try {
       // Work on a copy, so a rejected move leaves the real game untouched.
-      const next = structuredClone(this.state)
-      this.handle(next, ws, JSON.parse(raw) as FromClient)
+      const next = structuredClone(this.state), message = JSON.parse(raw) as FromClient
+      this.handle(next, ws, message)
+      if (message.t === 'close') return await this.close('The host closed this game')
       this.wind(next)
       await this.save(next)
       this.broadcast()
@@ -152,10 +157,13 @@ export class Room extends DurableObject<Env> {
         return
       case 'lobby':
         hostOnly()
-        if (state.game?.phase !== 'over') throw new RuleError('Finish this game first')
+        if (!state.game) throw new RuleError('The game hasn’t started')
+        if (state.game.phase !== 'over') for (const other of this.ctx.getWebSockets()) if (other !== ws) this.send(other, { t: 'error', text: 'The host ended the game' })
         state.game = null
         for (const s of state.seats) s.ready = false
         return
+      case 'close':
+        return hostOnly()
       case 'settings': {
         hostOnly()
         lobbyOnly()

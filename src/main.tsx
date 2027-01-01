@@ -2,6 +2,7 @@ import '@fontsource/caprasimo'
 import '@fontsource-variable/figtree'
 import './style.css'
 import { render } from 'preact'
+import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
@@ -9,7 +10,7 @@ import { list, makeMap } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 import { Board, Sky } from './board.tsx'
-import { ColourPicker, GameSettings } from './settings.tsx'
+import { ColourPicker, GameSettings, HostControls } from './settings.tsx'
 import { Table } from './table.tsx'
 import { useRoom } from './net.ts'
 
@@ -80,7 +81,7 @@ function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => voi
     await navigator.clipboard.writeText(location.href)
     setCopied(true)
   }
-  if (started) return <Notice text="This game has already started. Ask your host for the next one." />
+  if (started) return <Notice text={host ? 'This game has already started.' : 'This game has already started. Ask your host for the next one.'}>{host && <HostControls playing send={send} />}</Notice>
   return (
     <main class="gate">
       <Backdrop map={state.settings.map} />
@@ -101,18 +102,19 @@ function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => voi
         {host && <button class="plain" onClick={copy}>{copied ? 'Invite link copied' : 'Copy invite link'}</button>}
         {host && you >= 0 && <button class="go" disabled={seats.length < 2 || unready.length > 0} onClick={() => send({ t: 'start' })}>{seats.length < 2 ? 'Waiting for another player' : unready.length ? `Waiting for ${unready.length > 2 ? `${unready.length} players` : list(unready.map((s) => s.name))} to be ready` : `Start with ${seats.length} players`}</button>}
         {!host && you >= 0 && <p class="quiet">You’re in. Your host can start once everyone is ready.</p>}
+        {host && <HostControls playing={false} send={send} />}
       </section>
     </main>
   )
 }
 
-const Notice = ({ text }: { text: string }) => (
-  <main class="gate"><Backdrop /><section class="paper hero"><h1>Lanternreach</h1><p>{text}</p></section></main>
+const Notice = ({ text, children }: { text: string; children?: ComponentChildren }) => (
+  <main class="gate"><Backdrop /><section class="paper hero"><h1>Lanternreach</h1><p>{text}</p>{children}</section></main>
 )
 
 function Game({ code }: { code: string }) {
   const { state, online, error, closed, send } = useRoom(code)
-  if (closed) return <Notice text={closed} />
+  if (closed) return <Notice text={closed}><button class="go" onClick={() => { location.href = '/' }}>Go to the start page</button></Notice>
   if (!state) return <Notice text="Finding your game…" />
   return (
     <>

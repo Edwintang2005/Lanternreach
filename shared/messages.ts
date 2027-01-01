@@ -14,7 +14,8 @@ export type FromClient =
   | { t: 'settings'; settings: Settings }
   | { t: 'colour'; colour: number }
   | { t: 'ready'; ready: boolean }
-  | { t: 'lobby' } // after a game, takes everyone back to get ready for another
+  | { t: 'lobby' } // ends the game and takes everyone back to get ready for another
+  | { t: 'close' } // deletes the room
   | { t: 'act'; action: Action }
 
 export interface RoomState {

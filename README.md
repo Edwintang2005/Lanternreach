@@ -43,7 +43,8 @@ Good to know:
 - With no time limit, that only happens to a player who has lost connection for two minutes while the game is waiting for them. They can come back at any time.
 - The clock stops while nobody is connected.
 - After a game, **Play again** takes everyone back to the lobby, where you can change the settings and people can join or leave.
-- Rooms are deleted after 48 hours without activity.
+- The host can end a game early from **Settings**, which takes everyone back to the lobby with no winner.
+- The host can also close the room, from the lobby or **Settings**. This deletes it for good. Otherwise, rooms are deleted after 48 hours without activity.
 
 The rules are in the game, under **How to play**.
 

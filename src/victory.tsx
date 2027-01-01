@@ -1,14 +1,14 @@
 import { useState } from 'preact/hooks'
 import type { View } from '../shared/engine.ts'
 
-/** Where each player's light came from, biggest pieces first. */
+/** Where each player's victory points came from, biggest pieces first. */
 function tally(g: View, seat: number) {
   const built = (lit: number) => g.verts.filter((b) => b?.seat === seat && b.lit === lit).length
-  const keepsakes = g.players[seat].omens?.filter((o) => o.type === 'keepsake').length ?? 0
+  const cards = g.players[seat].devs?.filter((o) => o.type === 'point').length ?? 0
   const line = (n: number, one: string) => (n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [])
   return [
-    ...line(built(2), 'lighthouse'), ...line(built(1), 'town'), ...line(keepsakes, 'keepsake'),
-    ...(g.span?.seat === seat ? ['Long Span'] : []), ...(g.watch === seat ? ['Night Watch'] : []),
+    ...line(built(2), 'lighthouse'), ...line(built(1), 'town'), ...line(cards, 'victory point card'),
+    ...(g.longest?.seat === seat ? ['Longest Road'] : []), ...(g.army === seat ? ['Largest Army'] : []),
   ].join(', ')
 }
 
@@ -34,10 +34,10 @@ export function Victory({ g, me, colours, again }: { g: View; me: number; colour
       </div>
       <section class="results">
         <svg class="crest" viewBox="-110 -105 220 140" aria-hidden="true"><use href="#lighthouse" /></svg>
-        <h2>{g.turn === me ? 'You lit the Reach!' : `${winner.name} lit the Reach!`}</h2>
+        <h2>{g.turn === me ? 'You win!' : `${winner.name} wins!`}</h2>
         <ol class="final">
-          {g.players.map((p, s) => ({ p, s })).sort((a, b) => Number(b.s === g.turn) - Number(a.s === g.turn) || b.p.light - a.p.light).map(({ p, s }, i) => (
-            <li style={{ '--c': colours[s], animationDelay: `${1.5 + i * 0.18}s` }}><span class="light">{p.light}</span><div><b>{p.name}{s === me && ' (you)'}</b><small>{tally(g, s)}</small></div></li>
+          {g.players.map((p, s) => ({ p, s })).sort((a, b) => Number(b.s === g.turn) - Number(a.s === g.turn) || b.p.points - a.p.points).map(({ p, s }, i) => (
+            <li style={{ '--c': colours[s], animationDelay: `${1.5 + i * 0.18}s` }}><span class="points">{p.points}</span><div><b>{p.name}{s === me && ' (you)'}</b><small>{tally(g, s)}</small></div></li>
           ))}
         </ol>
         <div class="row">

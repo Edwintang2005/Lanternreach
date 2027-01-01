@@ -78,7 +78,7 @@ const play = {
     for (const at of [0, 0.16, 0.34]) { tone(120, { at, len: 0.09, vol: 0.35, type: 'triangle', to: 80 }); hiss('lowpass', 700, { at, len: 0.05, vol: 0.25 }) }
     for (const at of [0.55, 0.61, 0.69]) tone(2100 + at * 900, { at, len: 0.14, vol: 0.07, type: 'triangle' })
   },
-  omen: () => [7, 4, 6, 3].forEach((n, i) => tone(SCALE[n] * 2, { at: i * 0.07, len: 0.6, vol: 0.07, type: 'triangle' })),
+  card: () => [7, 4, 6, 3].forEach((n, i) => tone(SCALE[n] * 2, { at: i * 0.07, len: 0.6, vol: 0.07, type: 'triangle' })),
   offer() { bell(SCALE[3], 0, 0.14); bell(SCALE[4], 0.14, 0.14) },
   trade() { for (const at of [0, 0.08, 0.16]) tone(1300 + at * 2500, { at, len: 0.12, vol: 0.1, type: 'triangle' }) },
   turn() { bell(SCALE[1], 0, 0.18); bell(SCALE[4], 0.16, 0.18) },
@@ -118,7 +118,7 @@ export function useSounds(g: View, me: number) {
       if (roads(g) > roads(was)) play.road()
       if (count(g, 2) > count(was, 2)) play.lighthouse()
       else if (count(g, 1) > count(was, 1)) play.town()
-      if (g.players.some((p, s) => p.omenCount !== was.players[s].omenCount)) play.omen()
+      if (g.players.some((p, s) => p.devCount !== was.players[s].devCount)) play.card()
       const counters = (v: View) => Object.keys(v.offer?.counters ?? {}).length
       if (g.turn === me ? counters(g) > counters(was) : g.offer && !was.offer) play.offer()
       const said = g.log.at(-1)!.text

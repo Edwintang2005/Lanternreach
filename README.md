@@ -1,8 +1,16 @@
 # Lanternreach
 
-An online board game for 2 to 6 players, inspired by Catan. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 light. It uses Catan's resources and rules, with its own names, art and maps.
+An online board game for 2 to 6 players, inspired by Catan. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 victory points. It uses Catan's resources, cards and rules, with its own pieces, art and maps.
 
 Only the host can start a game. Friends join from an invite link, with no account needed.
+
+![A four-player game, with the board in the middle, the players and log on the right, and your hand along the bottom](docs/game.webp)
+
+| The lobby | On a phone |
+| --- | --- |
+| ![The lobby, with players, colours and maps beside the board everyone will play on](docs/lobby.webp) | <img src="docs/phone.webp" alt="The same game on a phone, with the board above your hand and buttons" width="260"> |
+| **The end of a game** | |
+| ![The results, showing where each player's victory points came from](docs/victory.webp) | |
 
 ## Run it on your computer
 
@@ -32,17 +40,21 @@ When running locally, each browser tab is a separate player, so you can try a wh
 
 1. Open the site and sign in with the host passcode. You stay signed in for a week.
 2. Choose **Start a game**, then enter your name to take a seat.
-3. Pick a map. Five or six players need one of the larger maps. The background shows the board you'll play on, and each map suggests a bank size. You can also set how many resources a 7 costs, and a time limit for each turn.
+3. Pick a map. Five or six players need one of the larger maps. The background shows the board you'll play on, and each map suggests a bank size. You can also set how many victory points win, how many resources a 7 costs, and the time limit for each turn, which starts at 60 seconds.
+
+   Games are to 10 victory points unless you choose another target, from 8 to 12. Six players take about as many turns to reach 9 as four players take to reach 10.
+
    The robber starts with Catan's rule: on a 7, anyone holding more than 7 resources loses half. You can raise the safe hand to 9, 11 or 13, or change the loss to a third or nothing. This helps most with five or six players, who lose about twice as many as four do under the standard rule.
-4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again.
+4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again. Colours can't change once the game starts.
 
 Good to know:
 
 - Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby, and they can leave.
 - Refreshing the page or losing connection keeps your seat, as long as you come back in the same browser.
 - Nobody can play or skip someone else's turn, not even the host. If a player's time runs out, the game itself makes the simplest moves for them: it rolls, moves the robber if it has to and ends the turn.
-- With no time limit, that only happens to a player who has lost connection for two minutes while the game is waiting for them. After that, their turns pass within seconds until they come back, which they can do at any time.
-- If someone is still connected but not playing, the host can turn on a time limit during the game from **Settings**.
+- If you turn the time limit off, that only happens to a player who has lost connection for two minutes while the game is waiting for them. After that, their turns pass within seconds until they come back, which they can do at any time.
+- A trade offer closes by itself once everyone else has turned it down. A counter-offer keeps it open.
+- If someone is still connected but not playing, the host can set a time limit during the game from **Settings**.
 - The clock stops while nobody is connected.
 - After a game, **Play again** takes everyone back to the lobby, where you can change the settings and people can join or leave.
 - The host can end a game early from **Settings**, which takes everyone back to the lobby with no winner.

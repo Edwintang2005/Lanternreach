@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { MAPS } from '../shared/board.ts'
-import { DEFAULTS, LOSS, SAFE, SUPPLY, TIMERS, RuleError, apply, makeMap, newGame, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
+import { DEFAULTS, GOALS, LOSS, SAFE, SUPPLY, TIMERS, RuleError, apply, makeMap, newGame, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
 import type { Game, Layout, Settings } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, FromServer } from '../shared/messages.ts'
@@ -29,13 +29,16 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
     ctx.blockConcurrencyWhile(async () => {
       this.state = await ctx.storage.get<State>('state')
-      // Rooms saved by earlier versions. They expire after 48 hours, so this can go soon after it's live.
-      if (this.state?.game && 'storm' in this.state.game) {
-        const names = { stormcaller: 'guard', storm: 'robber', toll: 'discard', calls: 'guards', breaker: 'watch' }
-        this.state = JSON.parse(Object.entries(names).reduce((text, [was, now]) => text.replaceAll(`"${was}"`, `"${now}"`), JSON.stringify(this.state))) as State
+      // Games saved by earlier versions. They expire after 48 hours, so this can go soon after it's live.
+      if (this.state?.game && !('goal' in this.state.game)) {
+        const names = {
+          storm: 'robber', toll: 'discard', stormcaller: 'knight', calls: 'knights', breaker: 'army', guard: 'knight', guards: 'knights', watch: 'army',
+          tailwind: 'roads', windfall: 'plenty', festival: 'monopoly', keepsake: 'point', omens: 'devs', span: 'longest',
+        }
+        const game = JSON.parse(Object.entries(names).reduce((text, [was, now]) => text.replaceAll(`"${was}"`, `"${now}"`), JSON.stringify(this.state.game))) as Game
+        this.state.game = { ...game, safe: game.safe ?? DEFAULTS.safe, loss: game.loss ?? DEFAULTS.loss, goal: DEFAULTS.goal }
       }
       this.state?.seats.forEach((s, i) => { s.colour ??= i; s.ready ??= false })
-      if (this.state?.game) { this.state.game.safe ??= DEFAULTS.safe; this.state.game.loss ??= DEFAULTS.loss }
       if (this.state) { this.state.settings = { ...DEFAULTS, ...this.state.settings }; this.state.clock ??= null; this.state.layout ??= makeMap(this.state.settings.map, rng) }
     })
   }
@@ -155,6 +158,7 @@ export class Room extends DurableObject<Env> {
       }
       case 'colour':
         seated()
+        lobbyOnly()
         if (!COLOURS.some((_, c) => c === m.colour)) throw new RuleError('Choose a colour')
         if (state.seats.some((s, i) => i !== seat && s.colour === m.colour)) throw new RuleError('Someone already has that colour')
         state.seats[seat].colour = m.colour
@@ -183,20 +187,20 @@ export class Room extends DurableObject<Env> {
         return hostOnly()
       case 'settings': {
         hostOnly()
-        const { map, supply, timer, safe, loss } = m.settings
+        const { map, supply, timer, safe, loss, goal } = m.settings
         if (!Object.hasOwn(MAPS, map)) throw new RuleError('Choose a map')
         if (state.seats.length > MAPS[map].seats) throw new RuleError(`${MAPS[map].name} has room for ${MAPS[map].seats} players`)
         if (!Number.isInteger(supply) || supply < SUPPLY.min || supply > SUPPLY.max) throw new RuleError(`The bank can hold ${SUPPLY.min} to ${SUPPLY.max} of each resource`)
         if (!TIMERS.includes(timer)) throw new RuleError('Choose a turn timer')
         if (!SAFE.includes(safe) || !LOSS.includes(loss)) throw new RuleError('Choose what a 7 costs')
+        if (!GOALS.includes(goal)) throw new RuleError('Choose how many victory points win')
         if (state.game) { // only the timer can change during a game
-          const now = state.settings
-          if (map !== now.map || supply !== now.supply || safe !== now.safe || loss !== now.loss) lobbyOnly()
-          now.timer = timer
+          if ((['map', 'supply', 'safe', 'loss', 'goal'] as const).some((k) => m.settings[k] !== state.settings[k])) lobbyOnly()
+          state.settings.timer = timer
           return
         }
         if (map !== state.settings.map) state.layout = makeMap(map, rng)
-        state.settings = { map, supply, timer, safe, loss }
+        state.settings = { map, supply, timer, safe, loss, goal }
         for (const s of state.seats) {
           if (s.ready && s.token !== conn.token) this.tell('The host changed the settings. Check them and choose I’m ready again.', s.token)
           s.ready = false

@@ -1,20 +1,12 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
-import { COST, GOAL } from '../shared/engine.ts'
-import type { Hand, Omen, Penalty } from '../shared/engine.ts'
+import { CARDS, COST } from '../shared/engine.ts'
+import type { Hand, Penalty, Settings } from '../shared/engine.ts'
 import { Icon } from './icons.tsx'
 
 /** How much of a hand a 7 takes, in words. */
 export const share = (loss: number) => (loss === 2 ? 'half' : loss === 3 ? 'a third' : 'nothing')
 export const penalty = ({ safe, loss }: Penalty) => (loss ? `On a 7, anyone holding more than ${safe} resources gives up ${share(loss)}, rounded down.` : 'On a 7, nobody gives up resources.')
-
-export const OMENS: Record<Omen, [name: string, does: string]> = {
-  guard: ['Guard', 'Move the robber and take a resource from someone beside it.'],
-  tailwind: ['Tailwind', 'Build two roads for free.'],
-  windfall: ['Windfall', 'Take any two resources from the bank.'],
-  festival: ['Lantern Festival', 'Name a resource. Everyone else gives you all of theirs.'],
-  keepsake: ['Keepsake', 'Worth 1 light. It counts straight away, but only you can see it until the game ends.'],
-}
 
 export const Cards = ({ hand }: { hand: Hand }) => (
   <span class="cards">{hand.flatMap((n, r) => (n ? [<span>{n}<Icon res={r} /></span>] : []))}</span>
@@ -42,9 +34,9 @@ export function Sheet({ title, close, children }: { title: string; close?: () =>
   )
 }
 
-export const Help = ({ rule, close }: { rule: Penalty; close: () => void }) => (
+export const Help = ({ rule, close }: { rule: Penalty & Pick<Settings, 'goal'>; close: () => void }) => (
   <Sheet title="How to play" close={close}>
-    <p>Be first to <b>{GOAL} light</b> on your own turn. A town is worth 1 and a lighthouse 2.</p>
+    <p>Be first to <b>{rule.goal} victory points</b> on your own turn. A town is worth 1 and a lighthouse 2.</p>
     <h3>Getting started</h3>
     <ul class="help">
       <li>Everyone places a town and a road, then a second of each in reverse order. Your second town collects one resource from each island it touches.</li>
@@ -59,13 +51,13 @@ export const Help = ({ rule, close }: { rule: Penalty; close: () => void }) => (
     </ul>
     <h3>The robber</h3>
     <p>{penalty(rule)} Whoever rolled moves the robber. It blocks that island, and they take a resource from someone beside it.</p>
-    <h3>Cards</h3>
+    <h3>Development cards</h3>
     <p>Play one a turn, before or after rolling, but not on the turn you buy it.</p>
-    <ul class="help">{Object.values(OMENS).map(([name, does]) => <li><b>{name}:</b> {does}</li>)}</ul>
-    <h3>Bonus light</h3>
+    <ul class="help">{Object.values(CARDS).map(([name, does]) => <li><b>{name}:</b> {does}</li>)}</ul>
+    <h3>Bonus points</h3>
     <ul class="help">
-      <li><b>Long Span:</b> 2 light for the longest unbroken line of at least 5 roads.</li>
-      <li><b>Night Watch:</b> 2 light for playing the most Guards, at least 3.</li>
+      <li><b>Longest Road:</b> 2 victory points for the longest unbroken line of at least 5 roads.</li>
+      <li><b>Largest Army:</b> 2 victory points for playing the most Knights, at least 3.</li>
     </ul>
     <h3>Running out</h3>
     <p>If a roll owes more of a resource than the bank has, nobody gets any, unless only one player is owed. If your time runs out, or you lose connection for two minutes on your turn, the game makes the simplest moves for you. Nobody else can play your turn.</p>

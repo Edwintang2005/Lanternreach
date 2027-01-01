@@ -1,21 +1,21 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { MapId } from '../shared/board.ts'
 import {
-  COST, GOAL, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
+  CARDS, COST, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
 } from '../shared/engine.ts'
-import type { Action, Deal, Hand, Omen, Penalty, Roll, View } from '../shared/engine.ts'
+import type { Action, Deal, Hand, DevCard, Penalty, Roll, View } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 import { Board, islandOnScreen } from './board.tsx'
 import type { Targets } from './board.tsx'
-import { Cards, Help, OMENS, Sheet, share } from './help.tsx'
+import { Cards, Help, Sheet, share } from './help.tsx'
 import { Icon } from './icons.tsx'
-import { ColourPicker, HostControls, Timer } from './settings.tsx'
+import { HostControls, Timer } from './settings.tsx'
 import { useMute, useSounds } from './sound.ts'
 import { Victory } from './victory.tsx'
 
 type Piece = 'road' | 'town' | 'lighthouse'
-type Panel = 'trade' | 'help' | 'log' | 'settings' | Omen | null
+type Panel = 'trade' | 'help' | 'log' | 'settings' | DevCard | null
 const PIECES: Piece[] = ['road', 'town', 'lighthouse']
 const empty = (): Hand => [0, 0, 0, 0, 0]
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -155,14 +155,14 @@ function Offer({ g, me, act }: { g: View; me: number; act: (a: Action) => void }
 }
 
 /** What a card does, and the choices for playing it unless `why` says it can't be played yet. */
-function Play({ card, why, bank, act, close }: { card: Omen; why: string | null; bank: Hand; act: (a: Action) => void; close: () => void }) {
+function Play({ card, why, bank, act, close }: { card: DevCard; why: string | null; bank: Hand; act: (a: Action) => void; close: () => void }) {
   const [first, setFirst] = useState<number>()
-  const [name, does] = OMENS[card], two = card === 'windfall'
+  const [name, does] = CARDS[card], two = card === 'plenty'
   const play = (res?: number, res2?: number) => { act({ t: 'play', card, res, res2 }); close() }
   return (
     <Sheet title={name} close={close}>
       <p>{does}{first !== undefined && ` First: ${RES[first]}. Choose one more.`}</p>
-      {why ? <p class="quiet">{why}</p> : two || card === 'festival'
+      {why ? <p class="quiet">{why}</p> : two || card === 'monopoly'
         ? <div class="picks">{RES.map((res, r) => <button class={`card r${r}`} disabled={two && bank[r] <= Number(first === r)} onClick={() => (!two ? play(r) : first === undefined ? setFirst(r) : play(first, r))}><Icon res={r} label={false} /><span>{res}</span></button>)}</div>
         : <button class="go" onClick={() => play()}>Play {name}</button>}
     </Sheet>
@@ -279,20 +279,20 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
   const place = targets?.pick
   if (targets && place && matchMedia('(pointer: coarse)').matches) Object.assign(targets, { chosen, pick: (id: number) => (id === chosen ? place(id) : setChosen(id)) })
 
-  const omens = (Object.keys(OMENS) as Omen[]).map((type) => ({ type, held: my.omens!.filter((o) => o.type === type) })).filter((o) => o.held.length)
+  const devs = (Object.keys(CARDS) as DevCard[]).map((type) => ({ type, held: my.devs!.filter((o) => o.type === type) })).filter((o) => o.held.length)
   /** Why this card can't be played now, if it can't. */
-  const held = (type: Omen) => {
-    if (type === 'keepsake') return 'You don’t need to play it.'
-    if (!my.omens!.some((o) => o.type === type && o.turn < g.turnNo)) return 'You can play it from your next turn.'
+  const held = (type: DevCard) => {
+    if (type === 'point') return 'You don’t need to play it.'
+    if (!my.devs!.some((o) => o.type === type && o.turn < g.turnNo)) return 'You can play it from your next turn.'
     if (!mine || (!main && g.phase !== 'roll')) return 'You can play it on your turn.'
     return g.played ? 'You’ve already played a card this turn.' : null
   }
-  const hidden = my.omens!.filter((o) => o.type === 'keepsake').length
-  const bought = useRef(my.omens!.length)
+  const hidden = my.devs!.filter((o) => o.type === 'point').length
+  const bought = useRef(my.devs!.length)
   useEffect(() => { // shows a new card as soon as it's bought
-    if (my.omens!.length > bought.current) setPanel(my.omens!.at(-1)!.type)
-    bought.current = my.omens!.length
-  }, [my.omens!.length])
+    if (my.devs!.length > bought.current) setPanel(my.devs!.at(-1)!.type)
+    bought.current = my.devs!.length
+  }, [my.devs!.length])
   const over = g.phase === 'over'
   const canPropose = g.phase === 'main' && !g.offer?.counters[me] && (!g.offer || !sum(g.offer.give) || g.offer.replies[me] === false)
   const offered = !!g.offer && sum(g.offer.give) > 0 // rather than only proposals from other players
@@ -301,7 +301,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
     <div class="table" style={{ '--me': colours[me] }}>
       <div class="sea"><Board key={`${g.map}${g.nums}`} game={g} names={g.players.map((p) => p.name)} colours={colours} targets={targets} controls /></div>
 
-      <div key={`${g.turn}${g.phase}`} class={`prompt ${asked ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} lit the Reach` : prompt(g, me, mode, state.seats)}
+      <div key={`${g.turn}${g.phase}`} class={`prompt ${asked ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} won` : prompt(g, me, mode, state.seats)}
         {ends !== null && <Clock ends={ends} />}
         {place && chosen !== undefined && <button class="go here" onClick={() => place(chosen)}>{g.phase === 'robber' ? 'Send here' : 'Build here'}</button>}
         {mode && main && <button class="link" onClick={() => setMode(null)}>Cancel</button>}
@@ -310,16 +310,16 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       <div class="latest" role="log">{g.log.slice(-6).map((l) => <p key={l.id}><b>{g.players[l.seat].name}</b> {l.text}</p>)}</div>
 
       <aside>
-        <p class="goal">First to {GOAL} light wins{hidden > 0 && !over && `. ${hidden} of yours is hidden`}</p>
+        <p class="goal">First to {g.goal} victory points wins{hidden > 0 && !over && `. ${hidden} of yours is hidden`}</p>
         {g.players.map((p, s) => (
           <div id={`seat${s}`} class={`seat ${waitingOn(g).includes(s) ? 'active' : ''}`} style={{ '--c': colours[s] }}>
-            <span class="light" title={`${p.light} light${hidden && s === me ? `, ${hidden} of it hidden from the others` : ''}`}>{p.light}</span>
+            <span class="points" title={`${p.points} victory points${hidden && s === me ? `, ${hidden} hidden from the others` : ''}`}>{p.points}</span>
             <div><b>{p.name}{s === me && ' (you)'}{!state.seats[s].online && <em class="away"> Away</em>}</b>
               <small class="stats">
                 <Stat art="M4 3h9v14H4zM15 6l5 1.5-4 13-7-2h6z" n={p.cards} word={p.cards === 1 ? 'resource' : 'resources'} />
-                <Stat art="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" n={p.omenCount} word={p.omenCount === 1 ? 'card' : 'cards'} />
-                <Stat art="M7 2h10l5 20h-7l-1-5h-4l-1 5H2zM10.7 6l-.4 3h3.4l-.4-3z" n={p.span} word="road length" award={g.span?.seat === s && 'Long Span'} />
-                <Stat art="M12 1l9 4v7c0 5-4 9-9 11-5-2-9-6-9-11V5z" n={p.guards} word={p.guards === 1 ? 'Guard' : 'Guards'} award={g.watch === s && 'Night Watch'} />
+                <Stat art="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" n={p.devCount} word={p.devCount === 1 ? 'card' : 'cards'} />
+                <Stat art="M7 2h10l5 20h-7l-1-5h-4l-1 5H2zM10.7 6l-.4 3h3.4l-.4-3z" n={p.road} word="road length" award={g.longest?.seat === s && 'Longest Road'} />
+                <Stat art="M12 1l9 4v7c0 5-4 9-9 11-5-2-9-6-9-11V5z" n={p.knights} word={p.knights === 1 ? 'Knight' : 'Knights'} award={g.army === s && 'Largest Army'} />
               </small>
             </div>
           </div>
@@ -332,7 +332,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       <footer>
         <div class="hand">
           {hand.map((n, r) => <div id={`card${r}`} class={`card r${r} ${n ? '' : 'none'}`}><Icon res={r} label={false} /><span>{RES[r]}</span><b key={n}>{n}</b></div>)}
-          {omens.map(({ type, held: { length } }) => <button class={`card omen ${held(type) ? 'later' : ''}`} onClick={() => setPanel(panel === type ? null : type)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" fill="#ffd970" /></svg><span>{OMENS[type][0]}</span>{length > 1 && <b>{length}</b>}</button>)}
+          {devs.map(({ type, held: { length } }) => <button class={`card dev ${held(type) ? 'later' : ''}`} onClick={() => setPanel(panel === type ? null : type)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" fill="#ffd970" /></svg><span>{CARDS[type][0]}</span>{length > 1 && <b>{length}</b>}</button>)}
         </div>
         <div class="builds">
           {PIECES.map((p) => (
@@ -340,7 +340,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
               <span>{p}</span><Cards hand={COST[p]} /><small>{left[p]} left</small>
             </button>
           ))}
-          <button class="build" {...unless(unable('card'), () => act({ t: 'omen' }))}><span>card</span><Cards hand={COST.card} /><small>{g.deck} left</small></button>
+          <button class="build" {...unless(unable('card'), () => act({ t: 'card' }))}><span>card</span><Cards hand={COST.card} /><small>{g.deck} left</small></button>
         </div>
         <div class="turn">
           {g.roll && <Dice roll={g.roll} />}
@@ -360,13 +360,12 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       {panel === 'help' && <Help rule={g} close={() => setPanel(null)} />}
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><Log g={g} colours={colours} /></Sheet>}
       {panel === 'settings' && <Sheet title="Settings" close={() => setPanel(null)}>
-        <ColourPicker seats={state.seats} you={me} send={send} />
         <button class="plain" aria-pressed={!muted} onClick={toggleMute}>Sound is {muted ? 'off' : 'on'}</button>
         {state.host && <><h3>Host</h3><Timer value={state.settings} set={(settings) => send({ t: 'settings', settings })} /><HostControls playing send={send} /></>}
       </Sheet>}
       {panel === 'trade' && main && !offered && <Trade g={g} me={me} act={act} close={() => setPanel(null)} />}
       {panel === 'trade' && !mine && canPropose && <Counter title={`Propose a trade to ${g.players[g.turn].name}`} start={{ give: empty(), get: empty() }} hand={hand} act={act} close={() => setPanel(null)} />}
-      {panel && panel in OMENS && <Play key={panel} card={panel as Omen} why={held(panel as Omen)} bank={g.bank} act={act} close={() => setPanel(null)} />}
+      {panel && panel in CARDS && <Play key={panel} card={panel as DevCard} why={held(panel as DevCard)} bank={g.bank} act={act} close={() => setPanel(null)} />}
       {note && <p class="toast note" role="status">{note}</p>}
       {over && <Victory g={g} me={me} colours={colours} again={state.host ? () => send({ t: 'lobby' }) : undefined} />}
     </div>

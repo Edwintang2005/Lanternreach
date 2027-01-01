@@ -5,7 +5,7 @@ import { render } from 'preact'
 import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { MAPS } from '../shared/board.ts'
-import { GOAL, list, makeMap } from '../shared/engine.ts'
+import { list, makeMap } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { Layout } from '../shared/engine.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
@@ -57,7 +57,7 @@ function Home() {
       <Backdrop />
       <section class="paper hero">
         <h1>Lanternreach</h1>
-        <p>Settle the floating isles, string roads through the cloud and be the first to light the Reach.</p>
+        <p>Settle the floating isles, string roads through the cloud and race your friends to victory.</p>
         {last && <a class="go" href={`/r/${last}`}>Return to your game</a>}
         {host && <button class={last ? 'plain' : 'go'} disabled={busy} onClick={start}>Start a {last && 'new '}game</button>}
         {host === false && <>
@@ -92,7 +92,7 @@ function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => voi
       <Backdrop layout={state.layout} />
       <section class="paper hero">
         <h1>Lanternreach</h1>
-        <p>Build roads, towns and lighthouses. First to {GOAL} light wins. <button class="link" onClick={() => setHelp(true)}>How to play</button></p>
+        <p>Build roads, towns and lighthouses. First to {state.settings.goal} victory points wins. <button class="link" onClick={() => setHelp(true)}>How to play</button></p>
         <ul class="seats">
           {Array.from({ length: room }, (_, i) => seats[i]
             ? <li style={{ '--c': COLOURS[seats[i].colour][1] }}><i />{seats[i].name}{i === you && ' (you)'}{seats[i].host && ' · host'}<small class={seats[i].ready ? 'yes' : ''}>{!seats[i].online ? 'Away' : seats[i].ready ? 'Ready' : 'Not ready'}</small>

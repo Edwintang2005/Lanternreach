@@ -5,6 +5,8 @@ import type { MapId } from '../shared/board.ts'
 import { RES } from '../shared/engine.ts'
 import type { View } from '../shared/engine.ts'
 import { Mark } from './icons.tsx'
+import { useZoom } from './zoom.ts'
+import type { Frame } from './zoom.ts'
 
 export const COLOURS = ['#f4523f', '#2387f0', '#4fae3a', '#8c48e6']
 const PX = 100, PY = 86
@@ -148,10 +150,10 @@ const Island = ({ hex, terrain, num }: { hex: number; terrain: number; num: numb
 }
 
 /** Frames the whole map, leaving room for the docks and the cliffs below. */
-const frame = (map: MapId) => {
+const frame = (map: MapId): Frame => {
   const xs = MAPS[map].HEXES.map((h) => at(h)[0]), ys = MAPS[map].HEXES.map((h) => at(h)[1])
   const left = Math.min(...xs) - 189, top = Math.min(...ys) - 173
-  return `${left} ${top} ${Math.max(...xs) + 187 - left} ${Math.max(...ys) + 232 - top}`
+  return { left, top, width: Math.max(...xs) + 187 - left, height: Math.max(...ys) + 232 - top }
 }
 
 /** Everything that never changes during a game. */
@@ -212,7 +214,9 @@ const Burst = ({ big }: { big: boolean }) => (
 
 const MOTES = Array.from({ length: 16 }, (_, i) => ({ x: ((i * 311) % 1060) - 490, y: ((i * 197) % 880) - 430, d: i }))
 
-export function Board({ game: g, targets }: { game: Scene; targets?: Targets }) {
+export function Board({ game: g, targets, controls }: { game: Scene; targets?: Targets; controls?: boolean }) {
+  const view = useMemo(() => frame(g.map), [g.map])
+  const { gestures, step, zoom, max } = useZoom(view)
   const { HEXES, VERTS } = MAPS[g.map]
   // The land is most of the drawing and never changes during a game, so it is only built once.
   const land = useMemo(() => <Land map={g.map} terrain={g.terrain} nums={g.nums} docks={g.docks} />, [JSON.stringify([g.terrain, g.nums, g.docks])])
@@ -220,7 +224,8 @@ export function Board({ game: g, targets }: { game: Scene; targets?: Targets }) 
   const rolled = g.roll ? g.roll.dice[0] + g.roll.dice[1] : 0
   const storm = g.storm < 0 ? [0, 0] : at(HEXES[g.storm])
   return (
-    <svg class="board" viewBox={frame(g.map)} role="group" aria-label="The Lanternreach map">
+    <>
+    <svg {...gestures} class="board" viewBox={`${view.left} ${view.top} ${view.width} ${view.height}`} role="group" aria-label="The Lanternreach map">
       {land}
       {g.storm >= 0 && <path d={TOP} transform={move(at(HEXES[g.storm]))} fill="#2a1747" opacity=".42" />}
       {g.roll && g.roll !== before.roll && HEXES.map((h, i) => g.nums[i] === rolled && i !== g.storm && (
@@ -258,6 +263,11 @@ export function Board({ game: g, targets }: { game: Scene; targets?: Targets }) 
         </Spot>
       ))}
     </svg>
+    {controls && <div class="zoom">
+      <button class="chip" aria-label="Zoom in" disabled={zoom >= max} onClick={() => step(1.6)}>+</button>
+      <button class="chip" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => step(1 / 1.6)}>−</button>
+    </div>}
+    </>
   )
 }
 

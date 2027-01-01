@@ -253,7 +253,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
 
   return (
     <div class="table" style={{ '--me': COLOURS[me] }}>
-      <div class="sea"><Board key={g.map} game={g} targets={targets} /></div>
+      <div class="sea"><Board key={g.map} game={g} targets={targets} controls /></div>
 
       <div key={`${g.turn}${g.phase}`} class={`prompt ${waitingOn(g).includes(me) ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} lit the Reach` : prompt(g, me, mode)}
         {mode && main && <button class="link" onClick={() => setMode(null)}>Cancel</button>}

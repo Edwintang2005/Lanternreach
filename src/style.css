@@ -58,7 +58,9 @@ details { width: 100%; padding: .7rem 1rem; color: var(--ink); box-shadow: none;
 /* Table */
 .table { height: 100dvh; display: grid; grid-template: 1fr auto / minmax(0, 1fr) 264px; }
 .sea { grid-area: 1 / 1; min-width: 0; min-height: 0; padding: 3.4rem .5rem .5rem; }
-.board { display: block; width: 100%; height: 100%; user-select: none; }
+.sea { position: relative; }
+.zoom { position: absolute; right: .6rem; bottom: .6rem; display: grid; gap: .4rem; } .zoom .chip { width: 44px; height: 44px; padding: 0; font-size: 1.4rem; line-height: 1; } .zoom .chip:disabled { opacity: .5; }
+.board { display: block; touch-action: none; width: 100%; height: 100%; user-select: none; }
 aside { grid-area: 1 / 2; padding: .9rem .9rem .9rem 0; display: flex; flex-direction: column; gap: .55rem; min-height: 0; }
 .prompt { grid-area: 1 / 1; justify-self: center; align-self: start; margin-top: .8rem; padding: .5rem 1.2rem; border-radius: 999px; background: #35204fd9; color: #fff4e0; font-weight: 650; z-index: 1; }
 .prompt.mine { background: var(--sun); color: var(--ink); box-shadow: 0 4px 0 #c27d1c; font-weight: 800; }

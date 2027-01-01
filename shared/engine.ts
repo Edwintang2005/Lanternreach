@@ -40,8 +40,8 @@ interface Player {
 }
 /** What a 7 costs each player, from `SAFE` and `LOSS`. */
 export interface Penalty { safe: number; loss: number }
-export interface Settings extends Penalty { map: MapId; supply: number; timer: number; goal: number } // supply is how many of each resource exist
-export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply, timer: 60, safe: 7, loss: 2, goal: 10 }
+export interface Settings extends Penalty { map: MapId; supply: number; timer: number; goal: number; fair: boolean } // supply is how many of each resource exist, and fair deals the dice from a deck
+export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply, timer: 60, safe: 7, loss: 2, goal: 10, fair: false }
 /** Both sides are from the point of view of the player whose turn it is. Empty when others have proposed trades but that player has offered nothing. */
 export interface Deal { give: Hand; get: Hand }
 export interface Offer extends Deal { replies: Record<number, boolean>; counters: Record<number, Deal> }
@@ -52,6 +52,8 @@ interface Line { id: number; seat: number; text: string; inside?: { seats: numbe
 export type Layout = Pick<Game, 'map' | 'terrain' | 'nums' | 'docks'>
 export interface Game extends Penalty {
   goal: number
+  fair: boolean
+  rolls: number[] // what is left of the fair dice deck
   map: MapId
   bank: Hand
   terrain: number[]
@@ -199,11 +201,11 @@ export function makeMap(map: MapId, rng: Rng): Layout {
   return { map, terrain, nums, docks }
 }
 
-export function newGame(names: string[], { map, supply, safe, loss, goal }: Omit<Settings, 'timer'>, rng: Rng, layout = makeMap(map, rng)): Game {
+export function newGame(names: string[], { map, supply, safe, loss, goal, fair }: Omit<Settings, 'timer'>, rng: Rng, layout = makeMap(map, rng)): Game {
   const first = Math.floor(rng() * names.length)
   const deck = Object.entries(MIX[map].deck).flatMap(([type, n]) => Array<DevCard>(n).fill(type as DevCard))
   return {
-    ...layout, safe, loss, goal,
+    ...layout, safe, loss, goal, fair, rolls: [],
     bank: Array<number>(5).fill(supply),
     robber: -1,
     verts: MAPS[map].VERTS.map(() => null),
@@ -314,7 +316,10 @@ function checkDeal({ give, get }: Deal, hand: Hand) {
 }
 
 function rollDice(g: Game, rng: Rng) {
-  const dice: [number, number] = [1 + Math.floor(rng() * 6), 1 + Math.floor(rng() * 6)]
+  // Like Catan's Event Cards: each of the 36 rolls is dealt once, with the last five left out so nobody can work out what's next.
+  if (g.fair && g.rolls.length <= 5) g.rolls = shuffle([...Array(36).keys()], rng)
+  const n = g.fair ? g.rolls.pop()! : Math.floor(rng() * 36)
+  const dice: [number, number] = [1 + Math.floor(n / 6), 1 + (n % 6)]
   const total = dice[0] + dice[1]
   const roll: Roll = { id: (g.roll?.id ?? 0) + 1, dice, gains: [] }
   g.roll = roll
@@ -593,9 +598,9 @@ export function timeUp(g: Game, late: (seat: number) => boolean, rng: Rng) {
 
 /** What one player may see: other hands, other devs and the deck order are left out. */
 export function viewFor(g: Game, me: number) {
-  const over = g.phase === 'over'
+  const over = g.phase === 'over', { rolls, ...open } = g
   return {
-    ...g,
+    ...open,
     deck: g.deck.length,
     log: g.log.map(({ id, seat, text, inside }) => ({ id, seat, text: inside?.seats.includes(me) ? inside.text : text })),
     players: g.players.map((p, s) => ({

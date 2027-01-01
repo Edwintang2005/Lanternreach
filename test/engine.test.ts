@@ -56,11 +56,17 @@ test('whole games finish with sound state and no leaked secrets', () => {
   const turns: number[] = []
   for (let seed = 0; seed < 150; seed++) {
     const rng = seeded(seed), n = 2 + (seed % (MAPS[map].seats - 1))
-    const g = newGame(['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n), { map, supply, safe: SAFE[seed % SAFE.length], loss: LOSS[(seed >> 2) % LOSS.length], goal: 8 + (seed % 3) }, rng)
+    const g = newGame(['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n), { map, supply, safe: SAFE[seed % SAFE.length], loss: LOSS[(seed >> 2) % LOSS.length], goal: 8 + (seed % 3), fair: seed % 4 > 1 }, rng), dealt = new Set<string>()
     for (let i = 0; g.phase !== 'over'; i++) {
       assert.ok(i < 6000, `seed ${seed} stalled`)
       const s = waitingOn(g)[0]
-      apply(g, s, greedy(g, s, rng), rng)
+      const move = greedy(g, s, rng)
+      apply(g, s, move, rng)
+      if (g.fair && move.t === 'roll') {
+        const key = `${Math.floor((g.roll!.id - 1) / 31)}: ${g.roll!.dice}`
+        assert.ok(!dealt.has(key), 'fair dice repeat a roll before the deck is shuffled')
+        dealt.add(key)
+      }
       for (let r = 0; r < 5; r++) {
         assert.ok(g.bank[r] >= 0 && g.players.every((p) => p.hand[r] >= 0))
         assert.equal(g.bank[r] + g.players.reduce((t, p) => t + p.hand[r], 0), supply)
@@ -78,6 +84,7 @@ test('whole games finish with sound state and no leaked secrets', () => {
   g.players[1].devs = [{ type: 'point', turn: 0 }]
   const v = viewFor(g, 0)
   assert.equal(v.deck, 25)
+  assert.ok(!('rolls' in v), 'the dice still to come are secret')
   assert.deepEqual([v.players[1].hand, v.players[1].devs, v.players[1].cards, v.players[1].points], [null, null, 6, 0])
 })
 

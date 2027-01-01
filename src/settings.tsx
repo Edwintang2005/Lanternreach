@@ -2,7 +2,7 @@ import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
 import { DEFAULTS, GOALS, LOSS, SAFE, SUPPLY, TIMERS } from '../shared/engine.ts'
 import type { Settings } from '../shared/engine.ts'
-import { penalty, share } from './help.tsx'
+import { fairDice, penalty, share } from './help.tsx'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 
@@ -40,9 +40,9 @@ export const Timer = ({ value, set }: { value: Settings; set: (s: Settings) => v
   <label>Time for each turn<select value={value.timer} onChange={(e) => set({ ...value, timer: Number(e.currentTarget.value) })}>{TIMERS.map((t) => <option value={t}>{limit(t)}</option>)}</select></label>
 )
 
-/** Map, bank, target, robber and timer for the next game. Everyone sees them; only the host gets `set`. */
+/** Map, bank, target, dice, robber and timer for the next game. Everyone sees them; only the host gets `set`. */
 export function GameSettings({ value, players, set }: { value: Settings; players: number; set?: (s: Settings) => void }) {
-  if (!set) return <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank. First to {value.goal} victory points. {value.timer ? `${limit(value.timer)} for each turn.` : 'No turn timer.'} {penalty(value)}</p>
+  if (!set) return <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank. First to {value.goal} victory points. {value.timer ? `${limit(value.timer)} for each turn.` : 'No turn timer.'} {penalty(value)} {value.fair && fairDice}</p>
   const maps = Object.keys(MAPS) as MapId[]
   return (
     <div class="settings">
@@ -58,6 +58,7 @@ export function GameSettings({ value, players, set }: { value: Settings; players
       <label>Bank: how many of each resource<input type="number" inputMode="numeric" min={SUPPLY.min} max={SUPPLY.max} required aria-describedby="bank-note" value={value.supply}
         onChange={(e) => { if (e.currentTarget.reportValidity()) set({ ...value, supply: e.currentTarget.valueAsNumber }) }} /><small id="bank-note">{MAPS[value.map].supply} suits this map. Fewer makes resources run out.</small></label>
       <label>Victory points to win<select value={value.goal} onChange={(e) => set({ ...value, goal: Number(e.currentTarget.value) })}>{GOALS.map((n) => <option value={n}>{n}{n === DEFAULTS.goal && ', as in Catan'}</option>)}</select>{MAPS[value.map].seats > 4 && <small>With six players, 9 takes about as many turns as four players take to reach 10.</small>}</label>
+      <label>Dice<select value={String(value.fair)} onChange={(e) => set({ ...value, fair: e.currentTarget.value === 'true' })}><option value="false">Ordinary dice, as in Catan</option><option value="true">Fair dice, with fewer streaks</option></select>{value.fair && <small>{fairDice}</small>}</label>
       <label>When a 7 is rolled, big hands lose<select value={value.loss} onChange={(e) => set({ ...value, loss: Number(e.currentTarget.value) })}>{LOSS.map((n) => <option value={n}>{share(n)}{n === DEFAULTS.loss && ', as in Catan'}</option>)}</select></label>
       {value.loss > 0 && <label>A hand is safe up to<select value={value.safe} onChange={(e) => set({ ...value, safe: Number(e.currentTarget.value) })}>{SAFE.map((n) => <option value={n}>{n} resources{n === DEFAULTS.safe && ', as in Catan'}</option>)}</select>{MAPS[value.map].seats > 4 && <small>Hands grow between turns in a big group. With five or six, try 9 or 11.</small>}</label>}
       <Timer value={value} set={set} />

@@ -193,20 +193,21 @@ export class Room extends DurableObject<Env> {
         return hostOnly()
       case 'settings': {
         hostOnly()
-        const { map, supply, timer, safe, loss, goal } = m.settings
+        const { map, supply, timer, safe, loss, goal, fair } = m.settings
         if (!Object.hasOwn(MAPS, map)) throw new RuleError('Choose a map')
         if (state.seats.length > MAPS[map].seats) throw new RuleError(`${MAPS[map].name} has room for ${MAPS[map].seats} players`)
         if (!Number.isInteger(supply) || supply < SUPPLY.min || supply > SUPPLY.max) throw new RuleError(`The bank can hold ${SUPPLY.min} to ${SUPPLY.max} of each resource`)
         if (!TIMERS.includes(timer)) throw new RuleError('Choose a turn timer')
         if (!SAFE.includes(safe) || !LOSS.includes(loss)) throw new RuleError('Choose what a 7 costs')
         if (!GOALS.includes(goal)) throw new RuleError('Choose how many victory points win')
+        if (typeof fair !== 'boolean') throw new RuleError('Choose the dice')
         if (state.game) { // only the timer can change during a game
-          if ((['map', 'supply', 'safe', 'loss', 'goal'] as const).some((k) => m.settings[k] !== state.settings[k])) lobbyOnly()
+          if ((['map', 'supply', 'safe', 'loss', 'goal', 'fair'] as const).some((k) => m.settings[k] !== state.settings[k])) lobbyOnly()
           state.settings.timer = timer
           return
         }
         if (map !== state.settings.map) state.layout = makeMap(map, rng)
-        state.settings = { map, supply, timer, safe, loss, goal }
+        state.settings = { map, supply, timer, safe, loss, goal, fair }
         for (const s of state.seats) {
           if (s.ready && s.token !== conn.token) this.tell('The host changed the settings. Check them and choose I’m ready again.', s.token)
           s.ready = false

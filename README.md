@@ -44,6 +44,8 @@ When running locally, each browser tab is a separate player, so you can try a wh
 
    Games are to 10 victory points unless you choose another target, from 8 to 12. Six players take about as many turns to reach 9 as four players take to reach 10.
 
+   You can also choose **Fair dice**. Instead of rolling freely, the game deals from a shuffled deck of all 36 possible rolls, like Catan's Event Cards, so there are fewer long streaks. It reshuffles with five left, so nobody can work out the next roll.
+
    The robber starts with Catan's rule: on a 7, anyone holding more than 7 resources loses half. You can raise the safe hand to 9, 11 or 13, or change the loss to a third or nothing. This helps most with five or six players, who lose about twice as many as four do under the standard rule.
 4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again. Colours can't change once the game starts.
 

@@ -7,6 +7,7 @@ import { Icon } from './icons.tsx'
 /** How much of a hand a 7 takes, in words. */
 export const share = (loss: number) => (loss === 2 ? 'half' : loss === 3 ? 'a third' : 'nothing')
 export const penalty = ({ safe, loss }: Penalty) => (loss ? `On a 7, anyone holding more than ${safe} resources gives up ${share(loss)}, rounded down.` : 'On a 7, nobody gives up resources.')
+export const fairDice = 'Fair dice deal from a shuffled deck of all 36 rolls, so each number comes up about as often as it should.'
 
 export const Cards = ({ hand }: { hand: Hand }) => (
   <span class="cards">{hand.flatMap((n, r) => (n ? [<span>{n}<Icon res={r} /></span>] : []))}</span>
@@ -34,7 +35,7 @@ export function Sheet({ title, close, children }: { title: string; close?: () =>
   )
 }
 
-export const Help = ({ rule, close }: { rule: Penalty & Pick<Settings, 'goal'>; close: () => void }) => (
+export const Help = ({ rule, close }: { rule: Penalty & Pick<Settings, 'goal' | 'fair'>; close: () => void }) => (
   <Sheet title="How to play" close={close}>
     <p>Be first to <b>{rule.goal} victory points</b> on your own turn. A town is worth 1 and a lighthouse 2.</p>
     <h3>Getting started</h3>
@@ -45,7 +46,7 @@ export const Help = ({ rule, close }: { rule: Penalty & Pick<Settings, 'goal'>; 
     </ul>
     <h3>Your turn</h3>
     <ul class="help">
-      <li><b>Roll.</b> Islands with that number give one resource to each town on their corners, and two to each lighthouse.</li>
+      <li><b>Roll.</b> Islands with that number give one resource to each town on their corners, and two to each lighthouse. {rule.fair && fairDice}</li>
       <li><b>Trade</b> with players, or with the bank at 4 of one resource for 1 of another. A town beside a balloon dock gets a better rate.</li>
       <li><b>Build</b> as much as you can pay for. Roads join your own roads and towns. A town needs a free corner on your road, at least two edges from any other town. A lighthouse replaces one of your towns.</li>
     </ul>

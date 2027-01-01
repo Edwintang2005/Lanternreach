@@ -74,9 +74,9 @@ const play = {
     tone(82, { len: 0.3, vol: 0.5, type: 'triangle', to: 55 })
     ;[0, 2, 4, 7].forEach((n, i) => bell(SCALE[n], 0.2 + i * 0.12, 0.17))
   },
-  storm() {
-    hiss('highpass', 1800, { len: 0.12, vol: 0.28 })
-    hiss('lowpass', 420, { at: 0.06, len: 1.8, vol: 0.9, to: 60 })
+  robber() {
+    for (const at of [0, 0.16, 0.34]) { tone(120, { at, len: 0.09, vol: 0.35, type: 'triangle', to: 80 }); hiss('lowpass', 700, { at, len: 0.05, vol: 0.25 }) }
+    for (const at of [0.55, 0.61, 0.69]) tone(2100 + at * 900, { at, len: 0.14, vol: 0.07, type: 'triangle' })
   },
   omen: () => [7, 4, 6, 3].forEach((n, i) => tone(SCALE[n] * 2, { at: i * 0.07, len: 0.6, vol: 0.07, type: 'triangle' })),
   offer() { bell(SCALE[3], 0, 0.14); bell(SCALE[4], 0.14, 0.14) },
@@ -114,7 +114,7 @@ export function useSounds(g: View, me: number) {
         play.dice()
         g.roll.gains.filter((x) => x.seat === me).forEach((x, i) => play.gain(x.res, 1.5 + i * 0.12))
       }
-      if (g.storm !== was.storm) play.storm()
+      if (g.robber !== was.robber) play.robber()
       if (roads(g) > roads(was)) play.road()
       if (count(g, 2) > count(was, 2)) play.lighthouse()
       else if (count(g, 1) > count(was, 1)) play.town()

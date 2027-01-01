@@ -4,9 +4,9 @@ import type { MapId } from './board.ts'
 /** Joins names as a sentence would: a, b and c. */
 export const list = (names: string[]) => new Intl.ListFormat('en-GB').format(names)
 
-export const RES = ['wood', 'silk', 'honey', 'copper', 'crystal'] as const
+export const RES = ['wood', 'brick', 'wool', 'grain', 'ore'] as const
 export type Hand = number[]
-export type Omen = 'stormcaller' | 'tailwind' | 'windfall' | 'festival' | 'keepsake'
+export type Omen = 'guard' | 'tailwind' | 'windfall' | 'festival' | 'keepsake'
 export type Rng = () => number
 
 export const COST = {
@@ -26,21 +26,25 @@ interface Player {
   name: string
   hand: Hand
   omens: { type: Omen; turn: number }[]
-  calls: number
+  guards: number
 }
 export interface Settings { map: MapId; supply: number; timer: number } // supply is how many of each resource exist
 export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply, timer: 0 }
-/** Both sides are from the point of view of the player whose turn it is. */
+/** Both sides are from the point of view of the player whose turn it is. Empty when others have proposed trades but that player has offered nothing. */
 export interface Deal { give: Hand; get: Hand }
 export interface Offer extends Deal { replies: Record<number, boolean>; counters: Record<number, Deal> }
 export interface Roll { id: number; dice: [number, number]; gains: { seat: number; hex: number; res: number; n: number }[] }
+/** `inside` is what the players named in `seats` read in place of `text`. */
+interface Line { id: number; seat: number; text: string; inside?: { seats: number[]; text: string } }
+/** A dealt board, before anyone has built on it. */
+export type Layout = Pick<Game, 'map' | 'terrain' | 'nums' | 'docks'>
 export interface Game {
   map: MapId
   bank: Hand
   terrain: number[]
   nums: number[]
   docks: Dock[]
-  storm: number // -1 is the Eye
+  robber: number // -1 is the Eye
   verts: ({ seat: number; lit: 1 | 2 } | null)[]
   edges: (number | null)[]
   players: Player[]
@@ -49,7 +53,7 @@ export interface Game {
   setupVert: number | null
   turn: number
   turnNo: number
-  phase: 'setup' | 'roll' | 'toll' | 'storm' | 'main' | 'over'
+  phase: 'setup' | 'roll' | 'discard' | 'robber' | 'main' | 'over'
   resume: 'roll' | 'main'
   owes: number[]
   deck: Omen[]
@@ -57,16 +61,16 @@ export interface Game {
   freeRoads: number
   offer: Offer | null
   span: { seat: number; len: number } | null
-  breaker: number | null
+  watch: number | null
   roll: Roll | null
-  log: { seat: number; text: string }[]
+  log: Line[]
 }
 
 export type Action =
   | { t: 'roll' } | { t: 'end' } | { t: 'omen' } | { t: 'withdraw' }
   | { t: 'road'; at: number } | { t: 'town'; at: number } | { t: 'lighthouse'; at: number }
-  | { t: 'toll'; cards: Hand }
-  | { t: 'storm'; hex: number; from?: number }
+  | { t: 'discard'; cards: Hand }
+  | { t: 'robber'; hex: number; from?: number }
   | { t: 'play'; card: Omen; res?: number; res2?: number }
   | { t: 'bank'; give: number; get: number }
   | { t: 'offer'; give: Hand; get: Hand }
@@ -107,8 +111,8 @@ function shuffle<T>(list: T[], rng: Rng): T[] {
 /** How many of the 36 dice rolls give this number. */
 export const pips = (n: number) => 6 - Math.abs(7 - n)
 
-const DECK: Record<Omen, number> = { stormcaller: 13, keepsake: 4, tailwind: 3, windfall: 3, festival: 2 }
-const BIG_DECK: Record<Omen, number> = { stormcaller: 19, keepsake: 5, tailwind: 4, windfall: 4, festival: 3 }
+const DECK: Record<Omen, number> = { guard: 14, keepsake: 5, tailwind: 2, windfall: 2, festival: 2 }
+const BIG_DECK: Record<Omen, number> = { guard: 20, keepsake: 5, tailwind: 3, windfall: 3, festival: 3 }
 /** What each map is dealt from: how many islands of each resource, how many of each number, and its docks (-1 takes anything). */
 interface Mix { lands: Hand; nums: number[]; docks: number[]; deck: Record<Omen, number> }
 const SMALL: Mix = { lands: [5, 4, 4, 4, 4], nums: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1], deck: DECK }
@@ -118,12 +122,12 @@ const LARGE: Mix = {
 }
 const MIX: Record<MapId, Mix> = {
   reach: SMALL,
-  first: { lands: [4, 3, 4, 4, 3], nums: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1, -1], deck: { stormcaller: 14, keepsake: 5, tailwind: 2, windfall: 2, festival: 2 } },
+  first: { lands: [4, 3, 4, 4, 3], nums: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1, -1], deck: DECK },
   drift: { lands: [4, 3, 3, 4, 4], nums: [2, 3, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1], deck: DECK },
   crescent: SMALL,
   moth: { lands: [5, 5, 4, 5, 5], nums: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1, -1], deck: DECK },
   great: {
-    lands: [6, 5, 6, 6, 5], docks: [0, 1, 2, 2, 3, 4, -1, -1, -1, -1, -1], deck: { stormcaller: 20, keepsake: 5, tailwind: 3, windfall: 3, festival: 3 },
+    lands: [6, 5, 6, 6, 5], docks: [0, 1, 2, 2, 3, 4, -1, -1, -1, -1, -1], deck: BIG_DECK,
     nums: [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12],
   },
   winds: LARGE, halo: LARGE, lace: LARGE,
@@ -159,8 +163,8 @@ function draftGap(map: MapId, nums: number[]) {
 }
 
 /** Deals a new board that is different every time but gives everyone a fair start. */
-export function makeMap(map: MapId, rng: Rng): Pick<Game, 'map' | 'terrain' | 'nums' | 'docks'> {
-  const { HEXES, VERTS, EDGES, COAST } = MAPS[map]
+export function makeMap(map: MapId, rng: Rng): Layout {
+  const { HEXES, EDGES, COAST } = MAPS[map]
   const { lands, nums: numbers, docks: kinds } = MIX[map]
   const count = <T>(l: T[], bad: (x: T, i: number) => unknown) => l.filter(bad).length
   const pairs = EDGES.flatMap((e) => (e.hexes.length === 2 ? [e.hexes] : []))
@@ -178,28 +182,25 @@ export function makeMap(map: MapId, rng: Rng): Pick<Game, 'map' | 'terrain' | 'n
     + count(lands, (n, res) => Math.abs(l.reduce((t, x, h) => t + (terrain[h] === res ? pips(x) : 0), 0) / n - mean) > 0.75), rng)
   while (draftGap(map, nums) > 1)
 
-  // A dock that favours a resource is never beside an island that makes it.
-  const edges = kinds.map((_, i) => COAST[Math.floor((i * COAST.length) / kinds.length)])
-  const docks = fair(kinds, (k) => count(edges, (e, i) => [EDGES[e].a, EDGES[e].b].some((v) => VERTS[v].hexes.some((h) => terrain[h] === k[i]))), rng)
-    .map((res, i) => ({ res, edge: edges[i] }))
+  const docks = shuffle(kinds, rng).map((res, i) => ({ res, edge: COAST[Math.floor((i * COAST.length) / kinds.length)] }))
   return { map, terrain, nums, docks }
 }
 
-export function newGame(names: string[], { map, supply }: Pick<Settings, 'map' | 'supply'>, rng: Rng): Game {
+export function newGame(names: string[], { map, supply }: Pick<Settings, 'map' | 'supply'>, rng: Rng, layout = makeMap(map, rng)): Game {
   const first = Math.floor(rng() * names.length)
   const deck = Object.entries(MIX[map].deck).flatMap(([type, n]) => Array<Omen>(n).fill(type as Omen))
   return {
-    ...makeMap(map, rng),
+    ...layout,
     bank: Array<number>(5).fill(supply),
-    storm: -1,
+    robber: -1,
     verts: MAPS[map].VERTS.map(() => null),
     edges: MAPS[map].EDGES.map(() => null),
-    players: names.map((name) => ({ name, hand: [0, 0, 0, 0, 0], omens: [], calls: 0 })),
+    players: names.map((name) => ({ name, hand: [0, 0, 0, 0, 0], omens: [], guards: 0 })),
     first, setup: 0, setupVert: null,
     turn: first, turnNo: 0, phase: 'setup', resume: 'main',
     owes: [], deck: shuffle(deck, rng), played: false, freeRoads: 0,
-    offer: null, span: null, breaker: null, roll: null,
-    log: [{ seat: first, text: 'places the first town' }],
+    offer: null, span: null, watch: null, roll: null,
+    log: [{ id: 1, seat: first, text: 'places the first town' }],
   }
 }
 
@@ -240,8 +241,8 @@ export function bankRate(g: Built & Pick<Game, 'docks'>, seat: number, res: numb
   return rate
 }
 
-export const stormVictims = (g: Built, hex: number, seat: number, cards: (s: number) => number) =>
-  [...new Set(MAPS[g.map].HEXES[hex].verts.flatMap((v) => g.verts[v]?.seat ?? []))].filter((s) => s !== seat && cards(s) > 0)
+export const robberVictims = (g: Built, hex: number, seat: number, cards: (s: number) => number) =>
+  [...new Set((MAPS[g.map].HEXES[hex]?.verts ?? []).flatMap((v) => g.verts[v]?.seat ?? []))].filter((s) => s !== seat && cards(s) > 0)
 
 export function spanLength(g: Built, seat: number) {
   const { VERTS, across } = MAPS[g.map]
@@ -263,7 +264,7 @@ export function spanLength(g: Built, seat: number) {
 export function light(g: Game, seat: number, hidden = true) {
   let n = g.verts.reduce((t, b) => t + (b?.seat === seat ? b.lit : 0), 0)
   if (g.span?.seat === seat) n += 2
-  if (g.breaker === seat) n += 2
+  if (g.watch === seat) n += 2
   if (hidden) n += g.players[seat].omens.filter((o) => o.type === 'keepsake').length
   return n
 }
@@ -281,13 +282,16 @@ function rescoreSpan(g: Game) {
   if (g.span && g.span.seat !== holder) say(g, g.span.seat, 'now holds the Long Span')
 }
 
-const say = (g: Game, seat: number, text: string) => {
-  g.log.push({ seat, text })
-  if (g.log.length > 60) g.log.shift()
+const say = (g: Game, seat: number, text: string, inside?: Line['inside']) => {
+  g.log.push({ id: (g.log.at(-1)?.id ?? 0) + 1, seat, text, inside })
+  if (g.log.length > 100) g.log.shift()
 }
 
-/** How many resources a hand of this size loses to the storm. */
-export const toll = (cards: number) => Math.floor(cards / 2)
+/** Names what is in a hand, such as 2 wood and 1 ore. */
+export const named = (h: Hand) => list(h.flatMap((n, r) => (n ? [`${n} ${RES[r]}`] : [])))
+
+/** How many resources a hand of this size loses to a 7. */
+export const discard = (cards: number) => Math.floor(cards / 2)
 
 /** A trade needs something on each side, and its sender must hold what they give. */
 function checkDeal({ give, get }: Deal, hand: Hand) {
@@ -305,11 +309,11 @@ function rollDice(g: Game, rng: Rng) {
     say(g, g.turn, 'rolled 7')
     g.owes = g.players.flatMap((p, s) => (sum(p.hand) > HAND_LIMIT ? [s] : []))
     g.resume = 'main'
-    g.phase = g.owes.length ? 'toll' : 'storm'
+    g.phase = g.owes.length ? 'discard' : 'robber'
     return
   }
   const due = MAPS[g.map].HEXES.flatMap((h, hex) =>
-    g.nums[hex] !== total || g.storm === hex ? [] : h.verts.flatMap((v) => {
+    g.nums[hex] !== total || g.robber === hex ? [] : h.verts.flatMap((v) => {
       const b = g.verts[v]
       return b ? [{ seat: b.seat, hex, res: g.terrain[hex], n: b.lit as number }] : []
     }))
@@ -329,12 +333,16 @@ function rollDice(g: Game, rng: Rng) {
     }
   })
   say(g, g.turn, `rolled ${total}${short.length ? `, but the bank ran short of ${list(short)}` : ''}`)
+  g.players.forEach((_, s) => {
+    const got = RES.map((_, res) => roll.gains.reduce((t, x) => t + (x.seat === s && x.res === res ? x.n : 0), 0))
+    if (sum(got)) say(g, s, `collected ${named(got)}`)
+  })
   g.phase = 'main'
 }
 
 function build(g: Game, seat: number, kind: 'road' | 'town' | 'lighthouse', at: number) {
   const setup = g.phase === 'setup'
-  need(setup || g.phase === 'main', 'You can build after rolling')
+  need(setup || g.phase === 'main' || (g.phase === 'roll' && kind === 'road' && g.freeRoads), 'You can build after rolling')
   const spots = kind === 'road' ? roadSpots(g, seat, setup ? g.setupVert : null)
     : kind === 'town' ? townSpots(g, seat, setup) : lighthouseSpots(g, seat)
   if (setup) need(kind === (g.setupVert === null ? 'town' : 'road'), 'Place a town, then a road beside it')
@@ -367,20 +375,20 @@ function build(g: Game, seat: number, kind: 'road' | 'town' | 'lighthouse', at: 
 }
 
 function playOmen(g: Game, seat: number, a: Extract<Action, { t: 'play' }>) {
-  need(g.phase === 'main' || (g.phase === 'roll' && a.card === 'stormcaller'), 'You can’t play that now')
+  need(g.phase === 'main' || g.phase === 'roll', 'You can’t play that now')
   need(!g.played, 'Only one card each turn')
   need(a.card !== 'keepsake', 'Keepsakes count by themselves')
   const me = g.players[seat]
   const i = me.omens.findIndex((o) => o.type === a.card && o.turn < g.turnNo)
   need(i >= 0, 'You can’t play that card yet')
-  if (a.card === 'stormcaller') {
-    me.calls++
-    if (me.calls >= 3 && (g.breaker === null || me.calls > g.players[g.breaker].calls) && g.breaker !== seat) {
-      g.breaker = seat
-      say(g, seat, 'is now the Stormbreaker')
+  if (a.card === 'guard') {
+    me.guards++
+    if (me.guards >= 3 && (g.watch === null || me.guards > g.players[g.watch].guards) && g.watch !== seat) {
+      g.watch = seat
+      say(g, seat, 'now holds the Night Watch')
     }
     g.resume = g.phase as 'roll' | 'main'
-    g.phase = 'storm'
+    g.phase = 'robber'
   } else if (a.card === 'tailwind') {
     need(roadSpots(g, seat).length && piecesLeft(g, seat).road, 'You have nowhere to build a road')
     g.freeRoads = Math.min(2, piecesLeft(g, seat).road)
@@ -395,6 +403,7 @@ function playOmen(g: Game, seat: number, a: Extract<Action, { t: 'play' }>) {
       const n = s === seat ? 0 : p.hand[a.res!]
       p.hand[a.res!] -= n
       me.hand[a.res!] += n
+      if (n) say(g, s, `gave ${me.name} ${n} ${RES[a.res!]}`)
     })
   }
   me.omens.splice(i, 1)
@@ -406,26 +415,30 @@ function playOmen(g: Game, seat: number, a: Extract<Action, { t: 'play' }>) {
 export function apply(g: Game, seat: number, a: Action, rng: Rng) {
   need(g.phase !== 'over', 'The game is over')
   const me = g.players[seat]
-  if (a.t === 'toll') {
-    need(g.phase === 'toll' && g.owes.includes(seat), 'You owe nothing')
-    need(isHand(a.cards) && sum(a.cards) === toll(sum(me.hand)) && has(me.hand, a.cards), `Choose ${toll(sum(me.hand))} resources`)
+  if (a.t === 'discard') {
+    need(g.phase === 'discard' && g.owes.includes(seat), 'You owe nothing')
+    need(isHand(a.cards) && sum(a.cards) === discard(sum(me.hand)) && has(me.hand, a.cards), `Choose ${discard(sum(me.hand))} resources`)
     pay(g, seat, a.cards)
+    say(g, seat, `gave up ${named(a.cards)}`)
     g.owes = g.owes.filter((s) => s !== seat)
-    if (!g.owes.length) g.phase = 'storm'
+    if (!g.owes.length) g.phase = 'robber'
     return
   }
   if (a.t === 'reply') {
-    need(g.offer && seat !== g.turn, 'There is no offer to answer')
-    need(!a.yes || has(me.hand, g.offer!.get), 'You don’t have those cards')
+    need(g.offer && seat !== g.turn && (!a.yes || sum(g.offer.give)), 'There is no offer to answer')
+    need(!a.yes || has(me.hand, g.offer!.get), 'You don’t have those resources')
     g.offer!.replies[seat] = !!a.yes
     delete g.offer!.counters[seat]
+    if (!sum(g.offer!.give) && !Object.keys(g.offer!.counters).length) g.offer = null
     return
   }
   if (a.t === 'counter') {
-    need(g.offer && seat !== g.turn, 'There is no offer to answer')
+    need(g.phase === 'main' && seat !== g.turn, 'You can’t propose a trade now')
     checkDeal(a, me.hand)
-    delete g.offer!.replies[seat]
-    g.offer!.counters[seat] = { give: a.get, get: a.give }
+    g.offer ??= { give: [0, 0, 0, 0, 0], get: [0, 0, 0, 0, 0], replies: {}, counters: {} }
+    delete g.offer.replies[seat]
+    g.offer.counters[seat] = { give: a.get, get: a.give }
+    say(g, seat, `proposed ${named(a.give)} for ${named(a.get)}`)
     return
   }
   need(seat === g.turn, 'It isn’t your turn')
@@ -437,10 +450,10 @@ export function apply(g: Game, seat: number, a: Action, rng: Rng) {
       need(g.phase === 'roll', 'You have already rolled')
       rollDice(g, rng)
       break
-    case 'storm': {
-      need(g.phase === 'storm', 'The storm isn’t moving')
-      need(Number.isInteger(a.hex) && a.hex >= 0 && a.hex < g.terrain.length && a.hex !== g.storm, 'Move the storm to a different island')
-      const victims = stormVictims(g, a.hex, seat, (s) => sum(g.players[s].hand))
+    case 'robber': {
+      need(g.phase === 'robber', 'The robber isn’t moving now')
+      need(Number.isInteger(a.hex) && a.hex >= -1 && a.hex < g.terrain.length && a.hex !== g.robber, 'Move the robber somewhere else')
+      const victims = robberVictims(g, a.hex, seat, (s) => sum(g.players[s].hand))
       if (victims.length) {
         need(victims.includes(a.from!), 'Choose who to take a card from')
         const hand = g.players[a.from!].hand
@@ -448,9 +461,10 @@ export function apply(g: Game, seat: number, a: Action, rng: Rng) {
         const r = pile[Math.floor(rng() * pile.length)]
         hand[r]--
         me.hand[r]++
-        say(g, seat, `sent the storm and took a card from ${g.players[a.from!].name}`)
-      } else say(g, seat, 'moved the storm')
-      g.storm = a.hex
+        const from = g.players[a.from!].name
+        say(g, seat, `moved the robber and took a resource from ${from}`, { seats: [seat, a.from!], text: `moved the robber and took 1 ${RES[r]} from ${from}` })
+      } else say(g, seat, 'moved the robber')
+      g.robber = a.hex
       g.phase = g.resume
       break
     }
@@ -461,6 +475,7 @@ export function apply(g: Game, seat: number, a: Action, rng: Rng) {
       need(g.phase === 'main', 'Roll first')
       mainAction(g, seat, a)
   }
+  if (g.offer && !has(me.hand, g.offer.give)) g.offer = null // they spent what they were offering
   if (g.phase !== 'setup' && light(g, g.turn) >= GOAL) {
     g.phase = 'over'
     g.offer = null
@@ -492,8 +507,10 @@ function mainAction(g: Game, seat: number, a: Action) {
     case 'offer':
       checkDeal(a, me.hand)
       g.offer = { give: a.give, get: a.get, replies: {}, counters: {} }
+      say(g, seat, `offered ${named(a.give)} for ${named(a.get)}`)
       break
     case 'withdraw':
+      if (g.offer) say(g, seat, sum(g.offer.give) ? 'withdrew an offer' : 'turned down the proposals')
       g.offer = null
       break
     case 'accept': {
@@ -501,11 +518,11 @@ function mainAction(g: Game, seat: number, a: Action) {
       need(deal, 'They haven’t agreed')
       const { give, get } = deal!
       const them = g.players[a.seat]
-      need(has(me.hand, give) && has(them.hand, get), 'Someone no longer has those cards')
+      need(has(me.hand, give) && has(them.hand, get), 'Someone no longer has those resources')
       add(me.hand, give, -1); add(them.hand, give)
       add(them.hand, get, -1); add(me.hand, get)
       g.offer = null
-      say(g, seat, `traded with ${them.name}`)
+      say(g, seat, `traded ${named(give)} for ${named(get)} with ${them.name}`)
       break
     }
     case 'end':
@@ -518,7 +535,7 @@ function mainAction(g: Game, seat: number, a: Action) {
 
 /** The seats the game is waiting for. */
 export const waitingOn = (g: Pick<Game, 'phase' | 'owes' | 'turn'>) =>
-  g.phase === 'over' ? [] : g.phase === 'toll' ? g.owes : [g.turn]
+  g.phase === 'over' ? [] : g.phase === 'discard' ? g.owes : [g.turn]
 
 /** The simplest legal move, used when someone runs out of time. */
 export function idleMove(g: Game, seat: number, rng: Rng): Action {
@@ -527,25 +544,25 @@ export function idleMove(g: Game, seat: number, rng: Rng): Action {
     case 'setup':
       return g.setupVert === null ? { t: 'town', at: pick(townSpots(g, seat, true)) } : { t: 'road', at: pick(roadSpots(g, seat, g.setupVert)) }
     case 'roll': return { t: 'roll' }
-    case 'toll': {
+    case 'discard': {
       const left = [...g.players[seat].hand], cards = [0, 0, 0, 0, 0]
-      for (let i = toll(sum(left)); i > 0; i--) {
+      for (let i = discard(sum(left)); i > 0; i--) {
         const r = left.indexOf(Math.max(...left))
         left[r]--
         cards[r]++
       }
-      return { t: 'toll', cards }
+      return { t: 'discard', cards }
     }
-    case 'storm': {
-      const hex = pick(g.terrain.flatMap((_, i) => (i === g.storm ? [] : [i])))
-      return { t: 'storm', hex, from: stormVictims(g, hex, seat, (s) => sum(g.players[s].hand))[0] }
+    case 'robber': {
+      const hex = pick(g.terrain.flatMap((_, i) => (i === g.robber ? [] : [i])))
+      return { t: 'robber', hex, from: robberVictims(g, hex, seat, (s) => sum(g.players[s].hand))[0] }
     }
     default: return { t: 'end' }
   }
 }
 
-/** Changes whenever the turn clock starts again: for each placement, each turn, and while the storm is being paid. */
-export const stage = (g: Game) => `${g.setup}.${g.turnNo}.${g.phase === 'toll'}`
+/** Changes whenever the turn clock starts again: for each placement, each turn, and while resources are being given up. */
+export const stage = (g: Game) => `${g.setup}.${g.turnNo}.${g.phase === 'discard'}`
 
 /** Makes the simplest moves for whoever is holding up this stage, as long as `late` says their time has run out. */
 export function timeUp(g: Game, late: (seat: number) => boolean, rng: Rng) {
@@ -562,8 +579,9 @@ export function viewFor(g: Game, me: number) {
   return {
     ...g,
     deck: g.deck.length,
+    log: g.log.map(({ id, seat, text, inside }) => ({ id, seat, text: inside?.seats.includes(me) ? inside.text : text })),
     players: g.players.map((p, s) => ({
-      name: p.name, calls: p.calls,
+      name: p.name, guards: p.guards,
       cards: sum(p.hand), omenCount: p.omens.length,
       hand: s === me ? p.hand : null,
       omens: s === me || over ? p.omens : null,

@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useMemo, useRef } from 'preact/hooks'
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
-import { RES, pips } from '../shared/engine.ts'
+import { RES, list, pips } from '../shared/engine.ts'
 import type { View } from '../shared/engine.ts'
 import { Mark } from './icons.tsx'
 import { useZoom } from './zoom.ts'
@@ -23,10 +23,10 @@ const CLIFF_SHADE = 'M0 80 81 40 79 62 66 74 58 92 41 90 30 112 14 108 2 134Z'
 
 const LAND = [
   { top: ['#4fc79a', '#1f8472'], rim: '#a5f0c4', rock: ['#7c5a86', '#4a3166'] },
-  { top: ['#ffc4de', '#dd7fb8'], rim: '#ffeaf4', rock: ['#a7689b', '#5f3a75'] },
+  { top: ['#ee9468', '#b64b36'], rim: '#ffcdaa', rock: ['#9c4f49', '#562a49'] },
+  { top: ['#cdf07c', '#7cc04a'], rim: '#efffc2', rock: ['#8d7a66', '#50425f'] },
   { top: ['#ffe07a', '#eaa52e'], rim: '#fff6c4', rock: ['#b47a52', '#6d4055'] },
-  { top: ['#f29a68', '#c35a3e'], rim: '#ffcfa6', rock: ['#a04f48', '#5b2c4c'] },
-  { top: ['#c4ecff', '#74a9ea'], rim: '#ffffff', rock: ['#7486c8', '#43407f'] },
+  { top: ['#c6cde0', '#7a84a6'], rim: '#f3f5fc', rock: ['#6c7096', '#3c3a66'] },
 ]
 
 // Props stand on these spots, back to front, leaving the middle clear for the number.
@@ -42,12 +42,10 @@ const Defs = () => (
       </>
     ))}
     <radialGradient id="glow"><stop stop-color="#fff3b0" stop-opacity=".95" /><stop offset=".35" stop-color="#ffc24d" stop-opacity=".5" /><stop offset="1" stop-color="#ff9d3c" stop-opacity="0" /></radialGradient>
-    <radialGradient id="ice"><stop stop-color="#e9fbff" stop-opacity=".9" /><stop offset="1" stop-color="#9fdcff" stop-opacity="0" /></radialGradient>
     <radialGradient id="shade"><stop stop-color="#2d1747" stop-opacity=".42" /><stop offset="1" stop-color="#2d1747" stop-opacity="0" /></radialGradient>
     <radialGradient id="eye"><stop stop-color="#fff2dc" /><stop offset=".55" stop-color="#ffc9a8" stop-opacity=".75" /><stop offset="1" stop-color="#ffc9a8" stop-opacity="0" /></radialGradient>
     <linearGradient id="beam"><stop stop-color="#ffe9a0" stop-opacity=".75" /><stop offset="1" stop-color="#ffe9a0" stop-opacity="0" /></linearGradient>
     <linearGradient id="stone"><stop stop-color="#fff8ea" /><stop offset="1" stop-color="#d3bfcf" /></linearGradient>
-    <linearGradient id="cloud" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#7a6a9e" /><stop offset="1" stop-color="#352552" /></linearGradient>
     <radialGradient id="token" cy=".35"><stop stop-color="#5b3f86" /><stop offset="1" stop-color="#2c1a48" /></radialGradient>
 
     <g id="p0">
@@ -64,52 +62,69 @@ const Defs = () => (
       <circle cx="2" cy="-5" r="2.4" fill="#ffc14a" />
     </g>
     <g id="p1">
-      <ellipse cy="1" rx="17" ry="5" fill="url(#shade)" />
-      <path d="M0 1C1-12-2-20 4-32M0-10c-4-5-8-6-11-12" fill="none" stroke="#8a4a7e" stroke-width="3" stroke-linecap="round" />
-      <path d="M-6-31C-4-41 6-45 13-40c8 0 10 9 4 13C11-22-5-22-6-31z" fill="#c35197" /><path d="M-4-33c2-7 9-10 15-7-5 1-8 5-15 7z" fill="#ff9fd0" />
-      <ellipse cx="-11" cy="-15" rx="6" ry="9" fill="#fff6fb" /><path d="M-17-17c4 3 8 3 12 0M-16-12c3 2 7 2 10 0" fill="none" stroke="#e7b4d3" stroke-width="1.6" />
-      <ellipse cx="13" cy="-19" rx="5" ry="8" fill="#fff6fb" /><path d="M8-21c3 2 7 2 10 0M9-16c2 2 6 2 8 0" fill="none" stroke="#e7b4d3" stroke-width="1.5" />
+      <ellipse cy="1" rx="22" ry="6" fill="url(#shade)" />
+      <path d="M-21 1C-19-14-13-29-2-31 11-32 18-15 21 1 10 5-10 5-21 1z" fill="#9c3a2e" /><path d="M-21 1C-19-14-13-29-2-31 2-31 5-30 8-27-3-22-8-10-8 4-13 3-17 2-21 1z" fill="#e0734c" />
+      <path d="M-12-20C-9-26-6-29-2-29 1-29 3-28 5-27-2-25-7-22-12-20z" fill="#ffb58c" /><path d="M-4-9c7 2 14 1 20-2M-7-1c8 2 17 2 25-1" fill="none" stroke="#6f2530" stroke-width="2" stroke-linecap="round" opacity=".6" />
     </g>
     <g id="q1">
-      <path d="M-7 2c0-6-1-8-3-11M1 2c0-7 1-10 1-15M8 2c0-4 2-6 4-9" fill="none" stroke="#a2568f" stroke-width="1.8" />
-      <circle cx="-10" cy="-10" r="3.6" fill="#fff" /><circle cx="2" cy="-14" r="4.2" fill="#fff0c9" /><circle cx="12" cy="-8" r="3.3" fill="#fff" /><circle cx="2" cy="-14" r="1.6" fill="#f09a3a" />
+      <ellipse cy="2" rx="17" ry="4" fill="url(#shade)" />
+      <path d="M-15-6H-1V2H-15zM1-6H15V2H1zM-8-15H7v8H-8z" fill="#b5432e" stroke="#6f2530" stroke-width="1.6" stroke-linejoin="round" /><path d="M-14-5H-2v2.5H-14zM2-5H14v2.5H2zM-7-14H6v2.5H-7z" fill="#ffa67f" />
     </g>
     <g id="p2">
-      <ellipse cy="1" rx="20" ry="6" fill="url(#shade)" />
-      <path d="M-16 0c-3-5-2-9 1-10-2-5 0-9 4-9-1-5 2-8 5-8 1-4 11-4 12 0 4 0 6 4 5 8 4 0 6 4 4 9 3 1 4 5 1 10-6 3-26 3-32 0z" fill="#d98716" />
-      <path d="M-16 0c-3-5-2-9 1-10-2-5 0-9 4-9-1-5 2-8 5-8 1-2 3-3 5-3-6 8-9 20-7 31-4 0-7 0-8-1z" fill="#ffc940" />
-      <path d="M-14-10c9 3 20 3 29 0M-10-19c6 2 15 2 21 0" fill="none" stroke="#a65d10" stroke-width="1.8" /><path d="M-4 1v-5a4.5 4.5 0 0 1 9 0v5z" fill="#5b2c2c" />
+      <ellipse cy="1" rx="19" ry="5" fill="url(#shade)" />
+      <path d="M-8-5V1M-2-4V1M5-4V1M10-5V1" stroke="#45315c" stroke-width="3" stroke-linecap="round" />
+      <path d="M-12-6c-5-2-5-9 0-11 0-6 7-8 10-5 4-4 11-2 12 2 6 0 8 8 3 11 0 5-6 7-9 4-4 3-9 2-10 0-3 2-6 1-6-1z" fill="#fff" stroke="#8b7aa3" stroke-width="1.6" />
+      <path d="M-11-8c5 3 19 3 24-1-1 5-6 6-9 4-4 3-9 2-10 0-2 1-5 0-5-3z" fill="#d9cfe6" />
+      <path d="M-20-17c0-4 9-5 10 0 1 5-2 10-5 10s-5-5-5-10z" fill="#45315c" /><path d="M-20-17c-3-1-5 0-5 2 2 1 4 1 5 0zM-10-17c3-1 5 0 5 2-2 1-4 1-5 0z" fill="#6b5488" /><path d="M-20-18c0-5 9-6 10 0-3 1-7 1-10 0z" fill="#fff" />
+      <circle cx="-17" cy="-14" r="1.2" fill="#fff" /><circle cx="-13" cy="-14" r="1.2" fill="#fff" />
     </g>
     <g id="q2">
-      <path d="M-18 1c10 5 26 5 36 0M-15-5c9 4 21 4 30 0" fill="none" stroke="#b8741a" stroke-width="3" stroke-linecap="round" />
-      <path d="M-12-3v-6M-4-1v-7M5-1v-7M12-3v-6" stroke="#fff3b0" stroke-width="4" stroke-linecap="round" />
+      <path d="M-9 2c0-5-2-8-4-10M-6 2c0-6 0-9 1-12M-3 2c0-4 2-7 4-9M6 2c0-4-1-6-3-8M9 2c0-4 1-7 3-9" fill="none" stroke="#4b8f34" stroke-width="2.6" stroke-linecap="round" />
+      <circle cx="-5" cy="-11" r="3.4" fill="#fff" /><circle cx="-5" cy="-11" r="1.4" fill="#ffb02e" /><circle cx="12" cy="-8" r="3" fill="#fff" /><circle cx="12" cy="-8" r="1.3" fill="#ffb02e" />
     </g>
     <g id="p3">
-      <ellipse cy="1" rx="21" ry="6" fill="url(#shade)" />
-      <path d="M-19 1-14-25l6-9 14-2 8 8L19 1C9 5-9 5-19 1z" fill="#a33f33" /><path d="M-19 1-14-25l6-9 8-1-3 38c-6 0-12-1-16-2z" fill="#e97f4f" />
-      <path d="M-14-25l6-9 14-2 8 8-13 4z" fill="#ffbd8c" /><path d="M-16-14c10 4 22 4 32-1l1 6c-11 5-24 5-34 1z" fill="#3fb5a2" /><path d="M-16-14c5 2 10 3 15 3l-1 6c-5 0-10-1-15-3z" fill="#86e0c8" />
+      <ellipse cy="1" rx="17" ry="5" fill="url(#shade)" />
+      <path d="M-5 1C-6-8-11-16-15-22M-2 1C-2-10-6-20-7-28M1 1V-31M4 1C4-10 7-20 9-28M6 1C7-8 12-16 16-21" fill="none" stroke="#b8741a" stroke-width="2.6" stroke-linecap="round" />
+      <path d="M-13-17c-6-2-8-8-6-13 5 2 8 7 6 13zM-6-22c-5-4-6-11-2-16 5 3 6 10 2 16zM1-25c-5-5-5-12 0-17 5 5 5 12 0 17zM8-22c-4-6-3-13 2-16 4 5 3 12-2 16zM14-16c-2-6 1-11 6-13 2 5 0 11-6 13z" fill="#ffc53a" stroke="#a65d10" stroke-width="1.6" stroke-linejoin="round" />
+      <path d="M-14-19c-3-2-4-5-4-8 2 2 4 5 4 8zM-7-24c-2-3-3-7-1-11 2 3 2 7 1 11zM0-27c-2-4-2-8 1-12 1 4 1 8-1 12zM8-24c-1-4 0-8 2-11 1 4 0 8-2 11zM15-18c0-3 1-6 4-8 0 3-1 6-4 8z" fill="#fff0a8" />
+      <path d="M-7-7C-3-5 4-5 9-7L8-2C4 0-3 0-6-2z" fill="#c8452f" />
     </g>
     <g id="q3">
-      <ellipse cy="1" rx="13" ry="4" fill="url(#shade)" />
-      <path d="M-11 1-7-9 1-12 10-6l2 7C5 4-5 4-11 1z" fill="#a8432f" /><path d="M-11 1-7-9 1-12-1 3z" fill="#f09a68" /><path d="M3-5l5 2-1 3-5-1z" fill="#62cbb5" />
+      <path d="M-16 2C-6 5 8 5 17 2" fill="none" stroke="#b8741a" stroke-width="3" stroke-linecap="round" /><path d="M-11 2V-6M-4 3V-8M4 3V-8M11 2V-6" stroke="#b8741a" stroke-width="2" />
+      <path d="M-11-4c-3-3-3-7 0-10 3 3 3 7 0 10zM-4-6c-3-3-3-7 0-10 3 3 3 7 0 10zM4-6c-3-3-3-7 0-10 3 3 3 7 0 10zM11-4c-3-3-3-7 0-10 3 3 3 7 0 10z" fill="#fff0a8" stroke="#c98a1e" stroke-width="1.2" />
     </g>
     <g id="p4">
-      <ellipse cy="1" rx="18" ry="5" fill="url(#shade)" /><circle cy="-18" r="27" fill="url(#ice)" />
-      <path d="M-13 1-19-19l5-7 7 6L-4 2z" fill="#4b7fd6" /><path d="M-13 1-19-19l5-7z" fill="#a9dcff" />
-      <path d="M5 2 9-16l7-7 4 7L13 1z" fill="#5a6fd8" /><path d="M5 2 9-16l7-7-5 25z" fill="#b9c6ff" />
-      <path d="M-7 3-8-31 0-46 8-31 7 3z" fill="#3f86e0" /><path d="M-7 3-8-31 0-46-1 4z" fill="#dff6ff" /><path d="M0-46 8-31-1-27z" fill="#8cc8ff" />
+      <ellipse cy="1" rx="23" ry="6" fill="url(#shade)" />
+      <path d="M-22 1-12-21-5-14 3-39 13-22 23 1C10 5-10 5-22 1z" fill="#4b5378" /><path d="M-22 1-12-21-5-14 3-39 0 4C-8 4-16 3-22 1z" fill="#8d97b8" />
+      <path d="M-5-14 3-39 13-22 8-25 5-20 1-25-2-17z" fill="#fff" /><path d="M3-39 13-22 8-25 5-20 2-24z" fill="#cfd8ee" /><path d="M-12-21-16-12-12-14-9-11-7-16z" fill="#fff" />
     </g>
     <g id="q4">
-      <path d="M-9 1-11-8l4-5 4 5-2 9zM0 2 1-12l5-5 4 6L7 2z" fill="#5688de" /><path d="M-9 1-11-8l4-5-1 14zM0 2 1-12l5-5-3 19z" fill="#d6f1ff" />
+      <ellipse cy="2" rx="15" ry="4" fill="url(#shade)" />
+      <path d="M-13 2-12-7-4-13 5-10 13-4 14 2C6 5-6 5-13 2z" fill="#525b80" /><path d="M-13 2-12-7-4-13 0-5-3 3C-7 3-10 3-13 2z" fill="#a3adcb" /><path d="M3-5 8-6 9-2 5 0zM-8-5-5-7-4-3-7-2z" fill="#ffcf5c" />
     </g>
 
     <g id="town">
-      <ellipse cy="6" rx="19" ry="8" fill="url(#shade)" />
-      <path d="M-15 2C-9-3 9-3 15 2L9 15 2 21-7 15z" fill="#6a4a80" /><ellipse cy="2" rx="15" ry="6" fill="#a486b4" />
-      <path d="M-9 2-7-20H7L9 2C4 5-4 5-9 2z" fill="url(#stone)" stroke="#35204f" stroke-width="2" />
-      <path d="M-8.3-6l.7-7H7.6l.7 7c-5 2-12 2-16.6 0z" fill="var(--c)" />
-      <circle class="flame" cy="-27" r="23" fill="url(#glow)" />
-      <path d="M-6-20v-11H6v11z" fill="#ffdf7a" stroke="#35204f" stroke-width="2" /><path d="M-11-30 0-43l11 13z" fill="var(--c)" stroke="#35204f" stroke-width="2" stroke-linejoin="round" />
+      <ellipse cy="6" rx="24" ry="9" fill="url(#shade)" />
+      <path d="M-20 3C-12-4 12-4 20 3L12 15 2 22-9 15z" fill="#6a4a80" /><ellipse cy="3" rx="20" ry="7" fill="#a486b4" />
+      <path d="M-15-17H15V3C8 7-8 7-15 3z" fill="url(#stone)" stroke="#35204f" stroke-width="2.5" stroke-linejoin="round" />
+      <circle class="flame" cy="-8" r="17" fill="url(#glow)" /><path d="M-5-12H5V-2H-5z" fill="#ffdf7a" stroke="#35204f" stroke-width="2" /><path d="M0-12V-2M-5-7H5" stroke="#35204f" stroke-width="1.5" />
+      <path d="M9-36h6v12H9z" fill="#d3bfcf" stroke="#35204f" stroke-width="2" /><path d="M-22-15 0-39 22-15z" fill="var(--c)" stroke="#35204f" stroke-width="2.5" stroke-linejoin="round" /><path d="M-14-19 0-34" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-linecap="round" />
+    </g>
+    <g id="robber">
+      <ellipse cy="2" rx="30" ry="8" fill="#2d1747" opacity=".45"/>
+      <path d="M17-34C34-44 50-28 46-10 43 3 22 4 16-6z" fill="#c98b4a" stroke="#281640" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M21-30c10-6 20 0 21 11" fill="none" stroke="#f0c07e" stroke-width="3" stroke-linecap="round"/>
+      <path d="M33-20l3 6 6 1-5 4 1 6-5-3-6 3 2-6-5-4 6-1z" fill="#ffdf7a"/>
+      <path d="M-25 2C-27-24-19-44 0-46 19-44 27-24 25 2 12 7-12 7-25 2z" fill="#4b3270" stroke="#281640" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M-25 2C-27-24-19-44-4-46-14-34-15-12-12 5-17 5-22 4-25 2z" fill="#6a4a96"/>
+      <path d="M-20-40C-24-66-8-80 4-84 2-79 6-76 10-72 20-64 22-52 20-40 8-32-8-32-20-40z" fill="#5b3f86" stroke="#281640" stroke-width="2.5" stroke-linejoin="round"/>
+      <path d="M-17-44C-19-62-9-72-1-77-8-66-10-54-9-37-13-39-15-41-17-44z" fill="#8565b4"/>
+      <path d="M-12-44c-2-14 4-20 12-20s14 6 12 20c-7 6-17 6-24 0z" fill="#f2b98c"/>
+      <path d="M-13-56c8-3 18-3 26 0v9c-5 3-9 2-13-1-4 3-8 4-13 1z" fill="#281640"/>
+      <circle cx="-6" cy="-51.5" r="3" fill="#fff6e6"/><circle cx="6" cy="-51.5" r="3" fill="#fff6e6"/><circle cx="-5" cy="-51.5" r="1.4" fill="#281640"/><circle cx="7" cy="-51.5" r="1.4" fill="#281640"/>
+      <path d="M-4-42c3 2 6 1 8-1" fill="none" stroke="#8a4a3a" stroke-width="2" stroke-linecap="round"/>
+      <path d="M-18-36C-8-29 8-29 18-36l3 7C9-21-9-21-21-29z" fill="#e0503c" stroke="#281640" stroke-width="2"/>
+      <path d="M4-20c6-6 12-9 18-11" fill="none" stroke="#281640" stroke-width="9" stroke-linecap="round"/><path d="M4-20c6-6 12-9 18-11" fill="none" stroke="#6a4a96" stroke-width="5" stroke-linecap="round"/><circle cx="21" cy="-31" r="5" fill="#f2b98c" stroke="#281640" stroke-width="2"/>
     </g>
     <g id="lighthouse">
       <ellipse cy="8" rx="26" ry="10" fill="url(#shade)" />
@@ -185,16 +200,17 @@ const Land = ({ map, terrain, nums, docks }: Pick<View, 'map' | 'terrain' | 'num
   </>
 }
 
-export interface Targets { kind: 'vert' | 'edge' | 'hex'; ids: number[]; label: string; pick: (id: number) => void }
+export interface Targets { kind: 'vert' | 'edge' | 'hex'; ids: number[]; label: string; pick: (id: number) => void; chosen?: number }
 
-const Spot = ({ label, pick, children }: { label: string; pick: () => void; children: ComponentChildren }) => (
-  <g class="spot" role="button" tabIndex={0} aria-label={label} onClick={pick}
+const Spot = ({ label, chosen, pick, children }: { label: string; chosen: boolean; pick: () => void; children: ComponentChildren }) => (
+  <g class={`spot ${chosen ? 'chosen' : ''}`} role="button" tabindex={0} aria-label={label} // SVG ignores tabIndex
+    onClick={pick}
     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick() } }}>{children}</g>
 )
 
 const ends = (map: MapId, e: number) => {
   const { VERTS, EDGES } = MAPS[map]
-  const [ax, ay] = at(VERTS[EDGES[e].a]), [bx, by] = at(VERTS[EDGES[e].b]), k = 0.17
+  const [ax, ay] = at(VERTS[EDGES[e].a]), [bx, by] = at(VERTS[EDGES[e].b]), k = 0.12
   return [ax + (bx - ax) * k, ay + (by - ay) * k, bx + (ax - bx) * k, by + (ay - by) * k]
 }
 const span = (map: MapId, e: number) => {
@@ -202,7 +218,14 @@ const span = (map: MapId, e: number) => {
   return `M${ax} ${ay}Q${(ax + bx) / 2} ${(ay + by) / 2 - 9} ${bx} ${by}`
 }
 
-type Scene = Pick<View, 'map' | 'terrain' | 'nums' | 'docks' | 'verts' | 'edges' | 'storm'> & { roll?: View['roll'] }
+type Scene = Pick<View, 'map' | 'terrain' | 'nums' | 'docks' | 'verts' | 'edges' | 'robber'> & { roll?: View['roll'] }
+
+/** Describes a spot by the islands it touches, for people who can't see the map. */
+const place = (g: Scene, kind: Targets['kind'], id: number) => {
+  const { VERTS, EDGES } = MAPS[g.map]
+  const hexes = kind === 'hex' ? [id] : kind === 'edge' ? EDGES[id].hexes : VERTS[id].hexes
+  return id < 0 ? 'the Eye' : list(hexes.map((h) => `${RES[g.terrain[h]]} ${g.nums[h]}`))
+}
 
 const SPARKS = Array.from({ length: 12 }, (_, i) => `rotate(${i * 30 + (i % 2) * 9})`)
 const Burst = ({ big }: { big: boolean }) => (
@@ -214,7 +237,7 @@ const Burst = ({ big }: { big: boolean }) => (
 const MOTES = Array.from({ length: 16 }, (_, i) => ({ x: ((i * 311) % 1060) - 490, y: ((i * 197) % 880) - 430, d: i }))
 
 /** `colours` holds each seat's piece colour. */
-export function Board({ game: g, colours, targets, controls }: { game: Scene; colours: string[]; targets?: Targets; controls?: boolean }) {
+export function Board({ game: g, names, colours, targets, controls }: { game: Scene; names?: string[]; colours: string[]; targets?: Targets; controls?: boolean }) {
   const view = useMemo(() => frame(g.map), [g.map])
   const { gestures, step, zoom, max } = useZoom(view)
   const { HEXES, VERTS } = MAPS[g.map]
@@ -222,46 +245,45 @@ export function Board({ game: g, colours, targets, controls }: { game: Scene; co
   const land = useMemo(() => <Land map={g.map} terrain={g.terrain} nums={g.nums} docks={g.docks} />, [JSON.stringify([g.terrain, g.nums, g.docks])])
   const before = useRef(g).current // pieces already there when the page opened don't animate
   const rolled = g.roll ? g.roll.dice[0] + g.roll.dice[1] : 0
-  const storm = g.storm < 0 ? [0, 0] : at(HEXES[g.storm])
+  const home = (hex: number) => (hex < 0 ? [0, 0] as [number, number] : at(HEXES[hex])) // the robber starts in the Eye
+  const robber = home(g.robber)
+  const spots = targets?.ids.map((id) => (
+    <Spot key={`${targets.kind}${id}`} chosen={targets.chosen === id} label={`${targets.label}: ${place(g, targets.kind, id)}`} pick={() => targets.pick(id)}>
+      {targets.kind === 'hex' && <path d={TOP} transform={move(home(id))} class="ring wide" />}
+      {targets.kind === 'edge' && <><path d={span(g.map, id)} class="hit" stroke-width="44" /><path d={span(g.map, id)} class="ghost edge" /><path d={span(g.map, id)} class="ghost" /></>}
+      {targets.kind === 'vert' && <g transform={move(at(VERTS[id]))}><circle r="36" class="hit" /><circle r="20" class="ring edge" /><circle r="17" class="ring" /></g>}
+    </Spot>
+  ))
   return (
     <>
     <svg {...gestures} class="board" viewBox={`${view.left} ${view.top} ${view.width} ${view.height}`} role="group" aria-label="The Lanternreach map">
       {land}
-      {g.storm >= 0 && <path d={TOP} transform={move(at(HEXES[g.storm]))} fill="#2a1747" opacity=".42" />}
-      {g.roll && g.roll !== before.roll && HEXES.map((h, i) => g.nums[i] === rolled && i !== g.storm && (
+      {g.robber >= 0 && <path d={TOP} transform={move(at(HEXES[g.robber]))} fill="#2a1747" opacity=".42" />}
+      {targets?.kind !== 'vert' && spots /* under the pieces, so you can see who is there */}
+      {g.roll && g.roll !== before.roll && HEXES.map((h, i) => g.nums[i] === rolled && i !== g.robber && (
         <g key={`r${g.roll!.id}-${i}`} transform={move(at(h))}><path d={TOP} class="yield" /></g>
       ))}
       {g.edges.map((s, e) => s !== null && (
         <g key={`e${e}`} class={before.edges[e] === s ? 'road' : 'road new'} style={{ '--c': colours[s] }}>
-          <path d={span(g.map, e)} transform="translate(0 9)" stroke="#2d1747" stroke-opacity=".3" stroke-width="15" />
-          <path d={span(g.map, e)} stroke="#35204f" stroke-width="19" /><path d={span(g.map, e)} stroke="#fff1d6" stroke-width="14" />
-          <path d={span(g.map, e)} stroke="var(--c)" stroke-width="10" /><path d={span(g.map, e)} stroke="#2d1747" stroke-opacity=".35" stroke-width="10" stroke-dasharray="2 7" stroke-linecap="butt" />
+          {names && <title>{names[s]}’s road</title>}
+          <path d={span(g.map, e)} transform="translate(0 9)" stroke="#2d1747" stroke-opacity=".35" stroke-width="26" />
+          <path d={span(g.map, e)} stroke="#281640" stroke-width="31" /><path d={span(g.map, e)} stroke="#fff8ea" stroke-width="25" />
+          <path d={span(g.map, e)} stroke="var(--c)" stroke-width="17" /><path d={span(g.map, e)} stroke="#fff" stroke-opacity=".4" stroke-width="3" />
         </g>
       ))}
       {g.verts.map((b, v) => ({ b, v })).sort((m, n) => VERTS[m.v].y - VERTS[n.v].y).map(({ b, v }) => b && (
-        <g key={`v${v}-${b.lit}`} transform={move(at(VERTS[v]))} style={{ '--c': colours[b.seat] }}>
-          <g class={before.verts[v]?.lit === b.lit ? '' : 'rise'}><use href={b.lit === 2 ? '#lighthouse' : '#town'} /></g>
+        <g key={`v${v}-${b.lit}`} class="piece" transform={move(at(VERTS[v]))} style={{ '--c': colours[b.seat] }}>
+          {names && <title>{names[b.seat]}’s {b.lit === 2 ? 'lighthouse' : 'town'}: {place(g, 'vert', v)}</title>}
+          <g class={before.verts[v]?.lit === b.lit ? '' : 'rise'}><use href={b.lit === 2 ? '#lighthouse' : '#town'} transform={b.lit === 2 ? 'scale(.92 .78)' : undefined} /></g>
           {before.verts[v]?.lit !== b.lit && <Burst big={b.lit === 2} />}
         </g>
       ))}
-      <g class="storm" style={{ transform: `translate(${storm[0]}px, ${storm[1]}px)` }}>
-        <title>The storm</title>
-        {g.storm !== before.storm && <path key={g.storm} d={TOP} class="strike" />}
-        <g transform={g.storm < 0 ? 'translate(0 10)' : 'translate(0 -34)'}>
-          <path class="rain" d="M-38 14l-7 20M-18 18l-7 22M6 18l-7 22M28 16l-7 20" />
-          <path class="bolt" d="M4 6-10 28H0L-6 48 16 20H5L12 6z" />
-          <path d="M-48 14c-16-2-18-24-2-28 0-16 20-22 30-12 8-16 36-14 40 4 16-6 32 6 28 20 10 8 2 18-10 18z" fill="url(#cloud)" stroke="#281640" stroke-width="2.5" />
-          <path d="M-46-10c4-12 16-15 25-8 8-14 30-14 36 0" fill="none" stroke="#b9a7dc" stroke-width="4" stroke-linecap="round" opacity=".7" />
-        </g>
+      <g class="robber" style={{ transform: `translate(${robber[0]}px, ${robber[1]}px)` }}>
+        <title>{g.robber < 0 ? 'The robber, waiting in the Eye' : `The robber, blocking ${place(g, 'hex', g.robber)}`}</title>
+        <use href="#robber" transform={g.robber < 0 ? 'translate(0 34)' : 'translate(0 -20) scale(.82)'} />
       </g>
       <g aria-hidden="true">{MOTES.map((m) => <g transform={`translate(${m.x} ${m.y})`}><circle class="mote" r={5 + (m.d % 4) * 2} fill="url(#glow)" style={{ animationDelay: `${-m.d * 1.3}s`, animationDuration: `${9 + (m.d % 5) * 2}s` }} /></g>)}</g>
-      {targets?.ids.map((id) => (
-        <Spot key={`${targets.kind}${id}`} label={`${targets.label}, spot ${id + 1}`} pick={() => targets.pick(id)}>
-          {targets.kind === 'hex' && <path d={TOP} transform={move(at(HEXES[id]))} class="ring wide" />}
-          {targets.kind === 'edge' && <><path d={span(g.map, id)} class="hit" stroke-width="44" /><path d={span(g.map, id)} class="ghost" /></>}
-          {targets.kind === 'vert' && <g transform={move(at(VERTS[id]))}><circle r="36" class="hit" /><circle r="17" class="ring" /><circle r="6" fill="#fff" /></g>}
-        </Spot>
-      ))}
+      {targets?.kind === 'vert' && spots}
     </svg>
     {controls && <div class="zoom">
       <button class="chip" aria-label="Zoom in" disabled={zoom >= max} onClick={() => step(1.6)}>+</button>

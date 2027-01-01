@@ -1,4 +1,4 @@
-import type { Action, Settings, View } from './engine.ts'
+import type { Action, Settings, Layout, View } from './engine.ts'
 
 /** Piece colours. The first six go to new players, and all stay apart for people with red-green colour blindness too. */
 export const COLOURS = [
@@ -9,7 +9,7 @@ export const COLOURS = [
 export type FromClient =
   | { t: 'hello'; token: string | null }
   | { t: 'join'; name: string }
-  | { t: 'remove'; seat: number }
+  | { t: 'remove'; name: string } // the host can remove anyone, and players can remove themselves
   | { t: 'start' }
   | { t: 'settings'; settings: Settings }
   | { t: 'colour'; colour: number }
@@ -22,10 +22,11 @@ export interface RoomState {
   t: 'state'
   you: number
   host: boolean
-  seats: { name: string; online: boolean; colour: number; ready: boolean }[]
+  seats: { name: string; online: boolean; colour: number; ready: boolean; host: boolean }[]
   started: boolean
   settings: Settings
   left: number | null // milliseconds until the turn clock runs out
   game: View | null
+  layout: Layout // the board everyone plays on once the game starts
 }
 export type FromServer = RoomState | { t: 'token'; token: string } | { t: 'error'; text: string }

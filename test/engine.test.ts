@@ -91,7 +91,7 @@ test('a rival town cuts a span in two', () => {
   assert.equal(spanLength(g, 0), 3)
 })
 
-test('the turn player can take a counter-offer instead of their own terms', () => {
+test('the turn player can take another player’s terms', () => {
   const g = newGame(['A', 'B'], DEFAULTS, seeded(3)), rng = seeded(4)
   Object.assign(g, { phase: 'main', turn: 0 })
   g.players[0].hand = [2, 0, 0, 0, 0]
@@ -100,17 +100,22 @@ test('the turn player can take a counter-offer instead of their own terms', () =
   apply(g, 1, { t: 'counter', give: [0, 1, 0, 0, 0], get: [2, 0, 0, 0, 0] }, rng)
   apply(g, 0, { t: 'accept', seat: 1 }, rng)
   assert.deepEqual(g.players.map((p) => p.hand), [[0, 1, 0, 0, 0], [2, 0, 0, 0, 0]])
+  // Someone else can also propose a trade when nothing has been offered.
+  apply(g, 1, { t: 'counter', give: [1, 0, 0, 0, 0], get: [0, 1, 0, 0, 0] }, rng)
+  assert.throws(() => apply(g, 1, { t: 'reply', yes: true }, rng))
+  apply(g, 0, { t: 'accept', seat: 1 }, rng)
+  assert.deepEqual(g.players.map((p) => p.hand), [[1, 0, 0, 0, 0], [1, 1, 0, 0, 0]])
 })
 
 test('running out of time passes the turn on, and never plays for anyone who still has time', () => {
   const rng = seeded(5), g = newGame(['A', 'B', 'C'], DEFAULTS, rng)
   timeUp(g, () => false, rng)
   assert.equal(g.setup, 0)
-  let tolls = 0
+  let discards = 0
   for (let i = 0; i < 400; i++) {
     const before = structuredClone(g)
-    if (before.phase === 'toll' && before.owes.length > 1) {
-      tolls++
+    if (before.phase === 'discard' && before.owes.length > 1) {
+      discards++
       timeUp(g, (s) => s === before.owes[0], rng)
       assert.deepEqual(g.owes, before.owes.slice(1))
     }
@@ -118,5 +123,5 @@ test('running out of time passes the turn on, and never plays for anyone who sti
     assert.notEqual(stage(g), stage(before))
     if (g.phase === 'roll' && g.turnNo > 0) assert.equal(g.turn, (g.first + g.turnNo) % 3)
   }
-  assert.ok(tolls > 0)
+  assert.ok(discards > 0)
 })

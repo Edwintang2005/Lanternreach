@@ -1,0 +1,71 @@
+import type { ComponentChildren } from 'preact'
+import { useEffect, useRef } from 'preact/hooks'
+import { COST, GOAL, HAND_LIMIT } from '../shared/engine.ts'
+import type { Hand, Omen } from '../shared/engine.ts'
+import { Icon } from './icons.tsx'
+
+export const OMENS: Record<Omen, [name: string, does: string]> = {
+  guard: ['Guard', 'Move the robber and take a resource from someone beside it.'],
+  tailwind: ['Tailwind', 'Build two roads for free.'],
+  windfall: ['Windfall', 'Take any two resources from the bank.'],
+  festival: ['Lantern Festival', 'Name a resource. Everyone else gives you all of theirs.'],
+  keepsake: ['Keepsake', 'Worth 1 light. It counts straight away, but only you can see it until the game ends.'],
+}
+
+export const Cards = ({ hand }: { hand: Hand }) => (
+  <span class="cards">{hand.flatMap((n, r) => (n ? [<span>{n}<Icon res={r} /></span>] : []))}</span>
+)
+
+/** Takes the keyboard's focus while open if the player can close it, then gives it back. */
+export function Sheet({ title, close, children }: { title: string; close?: () => void; children: ComponentChildren }) {
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') close?.() }
+    addEventListener('keydown', key)
+    return () => removeEventListener('keydown', key)
+  })
+  const sheet = useRef<HTMLElement>(null)
+  useEffect(() => {
+    if (!close) return
+    const before = document.activeElement as HTMLElement | null
+    sheet.current!.focus()
+    return () => before?.focus()
+  }, [])
+  return (
+    <section ref={sheet} tabIndex={-1} class="paper sheet" role="dialog" aria-label={title}>
+      <header><h2>{title}</h2>{close && <button class="link" onClick={close}>Close</button>}</header>
+      {children}
+    </section>
+  )
+}
+
+export const Help = ({ close }: { close: () => void }) => (
+  <Sheet title="How to play" close={close}>
+    <p>Be first to <b>{GOAL} light</b> on your own turn. A town is worth 1 and a lighthouse 2.</p>
+    <h3>Getting started</h3>
+    <ul class="help">
+      <li>Everyone places a town and a road, then a second of each in reverse order. Your second town collects one resource from each island it touches.</li>
+      <li>Build where three islands meet. The dots under a number show how often it’s rolled: gold 6s and 8s come up most.</li>
+      <li>Aim for a mix of resources. Wood and brick make roads, and ore and grain make lighthouses.</li>
+    </ul>
+    <h3>Your turn</h3>
+    <ul class="help">
+      <li><b>Roll.</b> Islands with that number give one resource to each town on their corners, and two to each lighthouse.</li>
+      <li><b>Trade</b> with players, or with the bank at 4 of one resource for 1 of another. A town beside a balloon dock gets a better rate.</li>
+      <li><b>Build</b> as much as you can pay for. Roads join your own roads and towns. A town needs a free corner on your road, at least two edges from any other town. A lighthouse replaces one of your towns.</li>
+    </ul>
+    <h3>The robber</h3>
+    <p>On a 7, anyone holding more than {HAND_LIMIT} resources gives up half, rounded down. Whoever rolled moves the robber. It blocks that island, and they take a resource from someone beside it.</p>
+    <h3>Cards</h3>
+    <p>Play one a turn, before or after rolling, but not on the turn you buy it.</p>
+    <ul class="help">{Object.values(OMENS).map(([name, does]) => <li><b>{name}:</b> {does}</li>)}</ul>
+    <h3>Bonus light</h3>
+    <ul class="help">
+      <li><b>Long Span:</b> 2 light for the longest unbroken line of at least 5 roads.</li>
+      <li><b>Night Watch:</b> 2 light for playing the most Guards, at least 3.</li>
+    </ul>
+    <h3>Running out</h3>
+    <p>If a roll owes more of a resource than the bank has, nobody gets any, unless only one player is owed. If your time runs out, or you lose connection for two minutes on your turn, the game makes the simplest moves for you. Nobody else can play your turn.</p>
+    <h3>Costs</h3>
+    <ul class="costs">{Object.entries(COST).map(([k, c]) => <li>{k}<Cards hand={c} /></li>)}</ul>
+  </Sheet>
+)

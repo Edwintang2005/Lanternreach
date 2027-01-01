@@ -35,6 +35,10 @@ export const HostControls = ({ playing, send }: { playing: boolean; send: (m: Fr
 
 const limit = (seconds: number) => (!seconds ? 'No limit' : seconds < 120 ? `${seconds} seconds` : `${seconds / 60} minutes`)
 
+export const Timer = ({ value, set }: { value: Settings; set: (s: Settings) => void }) => (
+  <label>Time for each turn<select value={value.timer} onChange={(e) => set({ ...value, timer: Number(e.currentTarget.value) })}>{TIMERS.map((t) => <option value={t}>{limit(t)}</option>)}</select></label>
+)
+
 /** Map, bank and timer for the next game. Everyone sees them; only the host gets `set`. */
 export function GameSettings({ value, players, set }: { value: Settings; players: number; set?: (s: Settings) => void }) {
   if (!set) return <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank. {value.timer ? `${limit(value.timer)} for each turn.` : 'No turn timer.'}</p>
@@ -49,10 +53,10 @@ export function GameSettings({ value, players, set }: { value: Settings; players
           ))}
         </fieldset>
       ))}
-      <p class="quiet">{MAPS[value.map].note} {MAPS[value.map].HEXES.length} islands, dealt afresh each game.</p>
-      <label>Bank: how many of each resource<input type="number" inputMode="numeric" min={SUPPLY.min} max={SUPPLY.max} required value={value.supply}
-        onChange={(e) => { if (e.currentTarget.reportValidity()) set({ ...value, supply: e.currentTarget.valueAsNumber }) }} /></label>
-      <label>Time for each turn<select value={value.timer} onChange={(e) => set({ ...value, timer: Number(e.currentTarget.value) })}>{TIMERS.map((t) => <option value={t}>{limit(t)}</option>)}</select></label>
+      <p class="quiet">{MAPS[value.map].note} {MAPS[value.map].HEXES.length} islands. The map shown is the one you’ll play.</p>
+      <label>Bank: how many of each resource<input type="number" inputMode="numeric" min={SUPPLY.min} max={SUPPLY.max} required aria-describedby="bank-note" value={value.supply}
+        onChange={(e) => { if (e.currentTarget.reportValidity()) set({ ...value, supply: e.currentTarget.valueAsNumber }) }} /><small id="bank-note">{MAPS[value.map].supply} suits this map. Fewer makes resources run out.</small></label>
+      <Timer value={value} set={set} />
     </div>
   )
 }

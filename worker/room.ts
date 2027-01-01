@@ -1,14 +1,15 @@
 import { DurableObject } from 'cloudflare:workers'
 import { MAPS } from '../shared/board.ts'
-import { DEFAULTS, SUPPLY, TIMERS, RuleError, apply, newGame, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
-import type { Game, Settings } from '../shared/engine.ts'
+import { DEFAULTS, SUPPLY, TIMERS, RuleError, apply, makeMap, newGame, stage, timeUp, viewFor, waitingOn } from '../shared/engine.ts'
+import type { Game, Layout, Settings } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, FromServer } from '../shared/messages.ts'
 import type { Env } from './index.ts'
 
 interface State {
-  seats: { name: string; token: string; colour: number; ready: boolean }[]
+  seats: { name: string; token: string; colour: number; ready: boolean; lapsed?: boolean }[] // lapsed: disconnected, and already waited for once
   settings: Settings
+  layout: Layout
   game: Game | null
   clock: { stage: string; limit: number; ends: number } | null
 }
@@ -16,6 +17,7 @@ interface Conn { host: boolean; token?: string }
 
 const KEEP = 48 * 3600 * 1000
 const AWAY = 120 // seconds the game waits for someone who has lost connection, when there is no turn timer
+const LAPSED = 3 // seconds for each later step, until they come back
 const rng = () => crypto.getRandomValues(new Uint32Array(1))[0] / 2 ** 32
 
 /** One game room. It sleeps between messages, so everything lives in storage. */
@@ -27,14 +29,18 @@ export class Room extends DurableObject<Env> {
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'))
     ctx.blockConcurrencyWhile(async () => {
       this.state = await ctx.storage.get<State>('state')
-      // Rooms saved before colours, ready-up and timers existed. They expire after 48 hours, so this can go soon after it's live.
+      // Rooms saved by earlier versions. They expire after 48 hours, so this can go soon after it's live.
+      if (this.state?.game && 'storm' in this.state.game) {
+        const names = { stormcaller: 'guard', storm: 'robber', toll: 'discard', calls: 'guards', breaker: 'watch' }
+        this.state = JSON.parse(Object.entries(names).reduce((text, [was, now]) => text.replaceAll(`"${was}"`, `"${now}"`), JSON.stringify(this.state))) as State
+      }
       this.state?.seats.forEach((s, i) => { s.colour ??= i; s.ready ??= false })
-      if (this.state) { this.state.settings.timer ??= 0; this.state.clock ??= null }
+      if (this.state) { this.state.settings.timer ??= 0; this.state.clock ??= null; this.state.layout ??= makeMap(this.state.settings.map, rng) }
     })
   }
 
   async create() {
-    await this.save({ seats: [], settings: DEFAULTS, game: null, clock: null })
+    await this.save({ seats: [], settings: DEFAULTS, layout: makeMap(DEFAULTS.map, rng), game: null, clock: null })
   }
 
   private async save(state: State) {
@@ -48,7 +54,7 @@ export class Room extends DurableObject<Env> {
     const { seats, game, clock, settings } = state
     const here = seats.map((s) => this.online(s.token, closing))
     const waiting = game ? waitingOn(game) : []
-    const limit = !waiting.length || !here.includes(true) ? 0 : settings.timer || (waiting.every((s) => here[s]) ? 0 : AWAY)
+    const limit = !waiting.length || !here.includes(true) ? 0 : waiting.every((s) => seats[s].lapsed && !here[s]) ? LAPSED : settings.timer || (waiting.every((s) => here[s]) ? 0 : AWAY)
     if (!limit) state.clock = null
     else if (clock?.stage !== stage(game!) || clock.limit !== limit) state.clock = { stage: stage(game!), limit, ends: Date.now() + limit * 1000 }
   }
@@ -59,7 +65,9 @@ export class Room extends DurableObject<Env> {
       const next = structuredClone(this.state)
       this.wind(next)
       if (next.clock && Date.now() >= next.clock.ends) {
+        const waited = waitingOn(next.game!).map((s) => next.seats[s])
         timeUp(next.game!, (s) => next.settings.timer > 0 || !this.online(next.seats[s].token), rng)
+        for (const s of next.seats) if (waited.includes(s) && !this.online(s.token)) s.lapsed = true
         this.wind(next)
       }
       await this.save(next)
@@ -118,13 +126,16 @@ export class Room extends DurableObject<Env> {
     const seated = () => { if (seat < 0) throw new RuleError('You aren’t in this game') }
     switch (m.t) {
       case 'hello':
-        if (state.seats.some((s) => s.token === m.token)) ws.serializeAttachment({ ...conn, token: m.token })
+        for (const s of state.seats) if (s.token === m.token) {
+          ws.serializeAttachment({ ...conn, token: m.token })
+          s.lapsed = false
+        }
         return
       case 'join': {
         if (seat >= 0) return
         lobbyOnly()
         if (state.seats.length >= MAPS[state.settings.map].seats) throw new RuleError('This game is full')
-        const name = String(m.name).trim().slice(0, 16)
+        const name = [...String(m.name).replace(/[\p{C}\u115f\u1160\u3164\uffa0]/gu, '').trim()].slice(0, 16).join('') // no invisible characters
         if (!name) throw new RuleError('Enter a name')
         if (state.seats.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new RuleError('Someone already has that name')
         const token = crypto.randomUUID()
@@ -132,11 +143,15 @@ export class Room extends DurableObject<Env> {
         ws.serializeAttachment({ ...conn, token })
         return this.send(ws, { t: 'token', token })
       }
-      case 'remove':
-        hostOnly()
+      case 'remove': {
+        const at = state.seats.findIndex((s) => s.name === m.name)
+        if (at !== seat) hostOnly()
         lobbyOnly()
-        state.seats.splice(m.seat, 1)
+        if (at < 0) return
+        if (at !== seat) this.tell('The host removed you from this game', state.seats[at].token)
+        state.seats.splice(at, 1)
         return
+      }
       case 'colour':
         seated()
         if (!COLOURS.some((_, c) => c === m.colour)) throw new RuleError('Choose a colour')
@@ -153,27 +168,36 @@ export class Room extends DurableObject<Env> {
         lobbyOnly()
         if (state.seats.length < 2) throw new RuleError('You need at least two players')
         if (!state.seats.every((s) => s.ready && this.online(s.token))) throw new RuleError('Everyone has to be ready first')
-        state.game = newGame(state.seats.map((s) => s.name), state.settings, rng)
+        state.game = newGame(state.seats.map((s) => s.name), state.settings, rng, state.layout)
         return
       case 'lobby':
         hostOnly()
         if (!state.game) throw new RuleError('The game hasn’t started')
-        if (state.game.phase !== 'over') for (const other of this.ctx.getWebSockets()) if (other !== ws) this.send(other, { t: 'error', text: 'The host ended the game' })
+        if (state.game.phase !== 'over') for (const s of state.seats) if (s.token !== conn.token) this.tell('The host ended the game', s.token)
         state.game = null
+        state.layout = makeMap(state.settings.map, rng)
         for (const s of state.seats) s.ready = false
         return
       case 'close':
         return hostOnly()
       case 'settings': {
         hostOnly()
-        lobbyOnly()
         const { map, supply, timer } = m.settings
         if (!Object.hasOwn(MAPS, map)) throw new RuleError('Choose a map')
         if (state.seats.length > MAPS[map].seats) throw new RuleError(`${MAPS[map].name} has room for ${MAPS[map].seats} players`)
         if (!Number.isInteger(supply) || supply < SUPPLY.min || supply > SUPPLY.max) throw new RuleError(`The bank can hold ${SUPPLY.min} to ${SUPPLY.max} of each resource`)
         if (!TIMERS.includes(timer)) throw new RuleError('Choose a turn timer')
+        if (state.game) { // only the timer can change during a game
+          if (map !== state.settings.map || supply !== state.settings.supply) lobbyOnly()
+          state.settings.timer = timer
+          return
+        }
+        if (map !== state.settings.map) state.layout = makeMap(map, rng)
         state.settings = { map, supply, timer }
-        for (const s of state.seats) s.ready = false // they agreed to something else
+        for (const s of state.seats) {
+          if (s.ready && s.token !== conn.token) this.tell('The host changed the settings. Check them and choose I’m ready again.', s.token)
+          s.ready = false
+        }
         return
       }
       case 'act':
@@ -183,23 +207,28 @@ export class Room extends DurableObject<Env> {
     }
   }
 
+  private tell(text: string, token: string) {
+    for (const ws of this.ctx.getWebSockets()) if ((ws.deserializeAttachment() as Conn).token === token) this.send(ws, { t: 'error', text })
+  }
+
   private online(token: string, except?: WebSocket) {
     return this.ctx.getWebSockets().some((ws) => ws !== except && (ws.deserializeAttachment() as Conn).token === token)
   }
 
   private broadcast(closing?: WebSocket) {
     if (!this.state) return
-    const { seats, settings, game, clock } = this.state
+    const { seats, settings, layout, game, clock } = this.state
+    const hosts = this.ctx.getWebSockets().map((ws) => ws.deserializeAttachment() as Conn).filter((c) => c.host).map((c) => c.token)
     const list = seats.map((s) => {
       const online = this.online(s.token, closing)
-      return { name: s.name, online, colour: s.colour, ready: s.ready && online }
+      return { name: s.name, online, colour: s.colour, ready: s.ready && online, host: hosts.includes(s.token) }
     })
     const left = clock && Math.max(0, clock.ends - Date.now())
     for (const ws of this.ctx.getWebSockets()) {
       if (ws === closing) continue
       const { host, token } = ws.deserializeAttachment() as Conn
       const you = seats.findIndex((s) => s.token === token)
-      this.send(ws, { t: 'state', you, host, seats: list, settings, left, started: !!game, game: game && you >= 0 ? viewFor(game, you) : null })
+      this.send(ws, { t: 'state', you, host, seats: list, settings, layout, left, started: !!game, game: game && you >= 0 ? viewFor(game, you) : null })
     }
   }
 

@@ -1,6 +1,6 @@
 # Lanternreach
 
-An online board game for 2 to 6 players. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 light.
+An online board game for 2 to 6 players, inspired by Catan. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 light. It uses Catan's resources and rules, with its own names, art and maps.
 
 Only the host can start a game. Friends join from an invite link, with no account needed.
 
@@ -32,15 +32,16 @@ When running locally, each browser tab is a separate player, so you can try a wh
 
 1. Open the site and sign in with the host passcode. You stay signed in for a week.
 2. Choose **Start a game**, then enter your name to take a seat.
-3. Pick a map. Five or six players need one of the larger maps. The background shows its shape with an example deal, and each map suggests a bank size. You can also set a time limit for each turn.
+3. Pick a map. Five or six players need one of the larger maps. The background shows the board you'll play on, and each map suggests a bank size. You can also set a time limit for each turn.
 4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again.
 
 Good to know:
 
-- Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby.
+- Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby, and they can leave.
 - Refreshing the page or losing connection keeps your seat, as long as you come back in the same browser.
-- Nobody can play or skip someone else's turn, not even the host. If a player's time runs out, the game itself makes the simplest moves for them: it rolls, moves the storm if it has to and ends the turn.
-- With no time limit, that only happens to a player who has lost connection for two minutes while the game is waiting for them. They can come back at any time.
+- Nobody can play or skip someone else's turn, not even the host. If a player's time runs out, the game itself makes the simplest moves for them: it rolls, moves the robber if it has to and ends the turn.
+- With no time limit, that only happens to a player who has lost connection for two minutes while the game is waiting for them. After that, their turns pass within seconds until they come back, which they can do at any time.
+- If someone is still connected but not playing, the host can turn on a time limit during the game from **Settings**.
 - The clock stops while nobody is connected.
 - After a game, **Play again** takes everyone back to the lobby, where you can change the settings and people can join or leave.
 - The host can end a game early from **Settings**, which takes everyone back to the lobby with no winner.
@@ -53,21 +54,20 @@ The rules are in the game, under **How to play**.
 | Map | Islands | Players | What it's like |
 | --- | --- | --- | --- |
 | Lanternreach | 21 | 2 to 4 | A pinwheel with three short arms |
-| First Isle | 18 | 2 to 4 | A homage to Catan: its classic layout, docks, numbers and card mix, with the Eye as the desert |
+| First Isle | 18 | 2 to 4 | A homage to Catan: its classic layout, docks and numbers, with the Eye as the desert |
 | Long Drift | 18 | 2 to 4 | A long, thin chain where roads meet early |
 | Crescent | 21 | 2 to 4 | A moon around a wide bay |
 | Lantern Moth | 24 | 2 to 4 | Two broad wings that only meet beside the Eye |
-| Great Isle | 28 | 2 to 6 | Catan's 5–6 player layout, docks, numbers and card mix, with two gaps as the deserts |
+| Great Isle | 28 | 2 to 6 | Catan's 5–6 player layout, docks and numbers, with two gaps as the deserts |
 | Six Winds | 30 | 2 to 6 | A great wheel with an arm for everyone |
 | Halo | 30 | 2 to 6 | A ring around a huge gap, with no short cuts |
 | Skylace | 30 | 2 to 6 | A net of islands full of holes |
 
-Every game deals a new board, and every board is checked before you see it:
+The smaller maps use the card mix from Catan, and the larger ones use the mix from its 5–6 player extension. Every game deals a new board, and every board is checked before you see it:
 
-- Two red numbers (6 and 8), two equal numbers, or a 2 and a 12 never touch.
+- Two gold numbers (6 and 8), two equal numbers, or a 2 and a 12 never touch.
 - No three islands of one resource sit together.
 - No resource gets mostly good or mostly poor numbers.
-- A dock that favours one resource is never beside an island that makes it.
 - If everyone takes the best starting corner left on their turn, nobody ends up more than one pip (one chance in 36) ahead.
 
 To add a map, give its shape in `shared/board.ts` and what it's dealt from in `shared/engine.ts`.
@@ -96,7 +96,7 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
 
 If you've connected the repository to Cloudflare, every push to `main` publishes too.
 
-Avoid publishing during a game, because it briefly disconnects everyone.
+Avoid publishing during a game, because it can briefly disconnect everyone.
 
 ## Passcodes
 

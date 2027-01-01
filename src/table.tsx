@@ -1,39 +1,32 @@
-import type { ComponentChildren } from 'preact'
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { MapId } from '../shared/board.ts'
 import {
-  COST, GOAL, HAND_LIMIT, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, piecesLeft, stormVictims, sum, toll, waitingOn,
+  COST, GOAL, HAND_LIMIT, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
 } from '../shared/engine.ts'
 import type { Action, Deal, Hand, Omen, Roll, View } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 import { Board, islandOnScreen } from './board.tsx'
 import type { Targets } from './board.tsx'
+import { Cards, Help, OMENS, Sheet } from './help.tsx'
 import { Icon } from './icons.tsx'
-import { ColourPicker, HostControls } from './settings.tsx'
+import { ColourPicker, HostControls, Timer } from './settings.tsx'
 import { useMute, useSounds } from './sound.ts'
 import { Victory } from './victory.tsx'
 
 type Piece = 'road' | 'town' | 'lighthouse'
-type Panel = 'trade' | Extra | Omen | null
-type Extra = 'help' | 'log' | 'settings' // these stay open when the turn changes
+type Panel = 'trade' | 'help' | 'log' | 'settings' | Omen | null
 const PIECES: Piece[] = ['road', 'town', 'lighthouse']
-const OMENS: Record<Omen, [string, string]> = {
-  stormcaller: ['Stormcaller', 'Move the storm and take a card from someone beside it.'],
-  tailwind: ['Tailwind', 'Build two roads for free.'],
-  windfall: ['Windfall', 'Take any two resources.'],
-  festival: ['Lantern Festival', 'Name a resource. Everyone else gives you all of theirs.'],
-  keepsake: ['Keepsake', 'Worth 1 light. Hidden until the end.'],
-}
 const empty = (): Hand => [0, 0, 0, 0, 0]
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
-const Cards = ({ hand }: { hand: Hand }) => (
-  <span class="cards">{hand.flatMap((n, r) => (n ? [<span>{n}<Icon res={r} /></span>] : []))}</span>
-)
-
 /** What the bank has left, zeros included. */
 const Left = ({ bank }: { bank: Hand }) => <span class="cards">{bank.map((n, r) => <span class={n ? '' : 'out'}>{n}<Icon res={r} /></span>)}</span>
+
+/** A count beside a player's name. Phones show only the picture and the number. */
+const Stat = ({ art, n, word, award }: { art: string; n: number; word: string; award?: string | false }) => (
+  <span class={award ? 'award' : ''} title={`${n} ${word}${award ? `, holds the ${award}` : ''}`}><svg viewBox="0 0 24 24" aria-hidden="true"><path d={art} /></svg>{n}<span class="word"> {award || word}</span></span>
+)
 
 const PIPS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]
 const Dice = ({ roll }: { roll: Roll }) => (
@@ -72,20 +65,14 @@ function useFlights(map: MapId, roll: Roll | null) {
   }, [roll?.id])
 }
 
-const Sheet = ({ title, close, children }: { title: string; close?: () => void; children: ComponentChildren }) => (
-  <section class="paper sheet" role="dialog" aria-label={title}>
-    <header><h2>{title}</h2>{close && <button class="link" onClick={close}>Close</button>}</header>
-    {children}
-  </section>
-)
-
-const Steppers = ({ value, max, set }: { value: Hand; max: (r: number) => number; set: (h: Hand) => void }) => {
+/** Chooses how many of each resource. `held` shows how many you have. */
+const Steppers = ({ value, held, max, set }: { value: Hand; held?: Hand; max: (r: number) => number; set: (h: Hand) => void }) => {
   const change = (r: number, d: number) => set(value.map((n, i) => (i === r ? n + d : n)))
   return (
     <div class="steppers">
       {value.map((n, r) => (
         <div class={n ? 'on' : ''}>
-          <button aria-label={`More ${RES[r]}`} disabled={n >= max(r)} onClick={() => change(r, 1)}><Icon res={r} label={false} /><b>{n}</b></button>
+          <button aria-label={`More ${RES[r]}`} disabled={n >= max(r)} onClick={() => change(r, 1)}><Icon res={r} label={false} /><b>{n}</b>{held && <small>of {held[r]}</small>}</button>
           <button class="less" aria-label={`Less ${RES[r]}`} disabled={!n} onClick={() => change(r, -1)}>−</button>
         </div>
       ))}
@@ -94,92 +81,115 @@ const Steppers = ({ value, max, set }: { value: Hand; max: (r: number) => number
 }
 
 function Trade({ g, me, act, close }: { g: View; me: number; act: (a: Action) => void; close: () => void }) {
+  const [bank, setBank] = useState(false), [from, setFrom] = useState<number>()
   const [give, setGive] = useState(empty), [get, setGet] = useState(empty)
-  const hand = g.players[me].hand!
-  const kinds = give.flatMap((n, r) => (n ? [r] : []))
-  const bank = kinds.length === 1 && sum(get) === 1 && g.bank[get.indexOf(1)] > 0 && give[kinds[0]] === bankRate(g, me, kinds[0])
-  const ready = sum(give) > 0 && sum(get) > 0
+  const hand = g.players[me].hand!, rate = (r: number) => bankRate(g, me, r)
   return (
     <Sheet title="Trade" close={close}>
-      <h3>You give</h3><Steppers value={give} max={(r) => (get[r] ? 0 : hand[r])} set={setGive} />
-      <h3>You get</h3><Steppers value={get} max={(r) => (give[r] ? 0 : 9)} set={setGet} />
-      <div class="row">
-        <button class="go" disabled={!ready} onClick={() => { act({ t: 'offer', give, get }); close() }}>Offer to players</button>
-        <button class="plain" disabled={!bank} onClick={() => { act({ t: 'bank', give: kinds[0], get: get.indexOf(1) }); setGive(empty()); setGet(empty()) }}>Trade with the bank</button>
-      </div>
-      <p class="quiet">Left in the bank: <Left bank={g.bank} /></p>
-      <p class="quiet">Bank rates for 1 resource: {RES.map((_, r) => <span class="rates">{bankRate(g, me, r)}<Icon res={r} /></span>)}</p>
+      <div class="tabs">{['With players', 'With the bank'].map((name, i) => <button aria-pressed={bank === !!i} onClick={() => setBank(!!i)}>{name}</button>)}</div>
+      {bank ? <>
+        <h3>You give</h3>
+        <div class="picks">{RES.map((name, r) => <button class={`card r${r}`} aria-pressed={from === r} disabled={hand[r] < rate(r)} onClick={() => setFrom(r)}><Icon res={r} label={false} /><span>{rate(r)} {name}</span></button>)}</div>
+        <h3>You get</h3>
+        <div class="picks">{RES.map((name, r) => <button class={`card r${r}`} disabled={from === undefined || from === r || !g.bank[r]} onClick={() => { act({ t: 'bank', give: from!, get: r }); close() }}><Icon res={r} label={false} /><span>1 {name}</span></button>)}</div>
+        <p class="quiet">{hand.some((n, r) => n >= rate(r)) ? 'The number is your rate. A town beside a dock lowers it.' : 'You don’t have enough of any one resource yet.'}</p>
+      </> : <>
+        <h3>You give</h3><Steppers value={give} held={hand} max={(r) => (get[r] ? 0 : hand[r])} set={setGive} />
+        <h3>You get</h3><Steppers value={get} max={(r) => (give[r] ? 0 : 9)} set={setGet} />
+        <button class="go" disabled={!sum(give) || !sum(get)} onClick={() => { act({ t: 'offer', give, get }); close() }}>Offer to players</button>
+      </>}
     </Sheet>
   )
 }
 
 const Terms = ({ give, get }: Deal) => <p class="swap"><span>You give</span><Cards hand={give} /><span>You get</span><Cards hand={get} /></p>
 
-function Counter({ start, hand, act, close }: { start: Deal; hand: Hand; act: (a: Action) => void; close: () => void }) {
+/** Another player's terms for whoever's turn it is. */
+function Counter({ title = 'Counter-offer', start, hand, act, close }: { title?: string; start: Deal; hand: Hand; act: (a: Action) => void; close: () => void }) {
   const [give, setGive] = useState(start.give.map((n, r) => Math.min(n, hand[r]))), [get, setGet] = useState(start.get)
   return (
-    <Sheet title="Counter-offer" close={close}>
-      <h3>You give</h3><Steppers value={give} max={(r) => (get[r] ? 0 : hand[r])} set={setGive} />
+    <Sheet title={title} close={close}>
+      <h3>You give</h3><Steppers value={give} held={hand} max={(r) => (get[r] ? 0 : hand[r])} set={setGive} />
       <h3>You get</h3><Steppers value={get} max={(r) => (give[r] ? 0 : 9)} set={setGet} />
-      <button class="go" disabled={!sum(give) || !sum(get)} onClick={() => { act({ t: 'counter', give, get }); close() }}>Send counter-offer</button>
+      <button class="go" disabled={!sum(give) || !sum(get)} onClick={() => { act({ t: 'counter', give, get }); close() }}>Send {title === 'Counter-offer' ? 'counter-offer' : 'proposal'}</button>
     </Sheet>
   )
 }
 
 function Offer({ g, me, act }: { g: View; me: number; act: (a: Action) => void }) {
   const [countering, setCountering] = useState(false)
-  const o = g.offer!, hand = g.players[me].hand!, them = g.players[g.turn].name
+  const o = g.offer!, hand = g.players[me].hand!, them = g.players[g.turn].name, proposed = !sum(o.give) // nobody has answered an offer; others started this
   if (g.turn === me) {
-    const quiet = g.players.filter((_, s) => s !== me && o.replies[s] === undefined && !o.counters[s])
-    const live = Object.values(o.replies).includes(true) || Object.keys(o.counters).length > 0
     return (
-      <Sheet title="Your offer">
-        <Terms {...o} />
-        {g.players.map((p, s) => o.counters[s]
-          ? <div class="counter"><b>{p.name} suggests</b><Terms {...o.counters[s]} /><button class="go" disabled={!has(hand, o.counters[s].give)} onClick={() => act({ t: 'accept', seat: s })}>Take {p.name}’s deal</button></div>
-          : o.replies[s] && <button class="go" onClick={() => act({ t: 'accept', seat: s })}>Trade with {p.name}</button>)}
-        <p class="quiet">{quiet.length ? `Waiting for ${quiet.map((p) => p.name).join(', ')}` : live ? '' : 'Nobody wants this trade.'}</p>
-        <button class="plain" onClick={() => act({ t: 'withdraw' })}>Withdraw offer</button>
+      <Sheet title={proposed ? 'Trade proposals' : 'Your offer'}>
+        {!proposed && <Terms {...o} />}
+        {g.players.map((p, s) => {
+          const deal = o.counters[s], yes = o.replies[s]
+          if (s === me || (proposed && !deal)) return
+          return (
+            <div class="answer">
+              <p><b>{p.name}</b> {deal ? <span class="swap-line">wants <Cards hand={deal.give} /> for <Cards hand={deal.get} /></span> : <span class="quiet">{yes ? 'says yes' : yes === false ? 'says no' : 'is deciding'}</span>}</p>
+              {(deal || yes) && <button class="go" disabled={!has(hand, (deal ?? o).give)} onClick={() => act({ t: 'accept', seat: s })}>Trade</button>}
+            </div>
+          )
+        })}
+        <button class="plain" onClick={() => act({ t: 'withdraw' })}>{proposed ? 'No thanks' : 'Withdraw offer'}</button>
       </Sheet>
     )
   }
   const mine: Deal = { give: o.get, get: o.give }, sent = o.counters[me], reply = o.replies[me]
+  if (!sent && (proposed || reply === false)) return null // the Trade button still lets them suggest something else
   if (countering) return <Counter start={sent ? { give: sent.get, get: sent.give } : mine} hand={hand} act={act} close={() => setCountering(false)} />
   return (
-    <Sheet title={`${them} offers a trade`}>
+    <Sheet title={proposed ? 'Your proposal' : `${them} offers a trade`}>
       <Terms {...(sent ? { give: sent.get, get: sent.give } : mine)} />
-      {sent ? <p class="quiet">You sent this counter-offer. {them} decides.</p>
-        : reply !== undefined && <p class="quiet">{reply ? `You accepted. ${them} decides who to trade with.` : 'You declined.'}</p>}
+      {sent ? <p class="quiet">You sent this to {them}, who decides.</p>
+        : reply && <p class="quiet">You accepted. {them} decides who to trade with.</p>}
       <div class="row">
         {!sent && reply === undefined && <button class="go" disabled={!has(hand, o.get)} onClick={() => act({ t: 'reply', yes: true })}>Accept</button>}
         <button class="plain" disabled={!sum(hand)} onClick={() => setCountering(true)}>{sent ? 'Change it' : 'Counter-offer'}</button>
-        {reply !== false && <button class="plain" onClick={() => act({ t: 'reply', yes: false })}>{sent || reply ? 'Back out' : 'Decline'}</button>}
+        <button class="plain" onClick={() => act({ t: 'reply', yes: false })}>{sent || reply ? 'Back out' : 'Decline'}</button>
       </div>
     </Sheet>
   )
 }
 
-function Choose({ title, note, count, bank, done, close }: { title: string; note: string; count: number; bank?: Hand; done: (picked: number[]) => void; close: () => void }) {
-  const [picked, setPicked] = useState<number[]>([])
-  const pick = (r: number) => (picked.length + 1 === count ? done([...picked, r]) : setPicked([...picked, r]))
+/** What a card does, and the choices for playing it unless `why` says it can't be played yet. */
+function Play({ card, why, bank, act, close }: { card: Omen; why: string | null; bank: Hand; act: (a: Action) => void; close: () => void }) {
+  const [first, setFirst] = useState<number>()
+  const [name, does] = OMENS[card], two = card === 'windfall'
+  const play = (res?: number, res2?: number) => { act({ t: 'play', card, res, res2 }); close() }
   return (
-    <Sheet title={title} close={close}>
-      <p>{note}{picked.length > 0 && ` First: ${RES[picked[0]]}. Choose one more.`}</p>
-      <div class="picks">{RES.map((name, r) => <button class={`card r${r}`} disabled={bank && bank[r] <= picked.filter((p) => p === r).length} onClick={() => pick(r)}><Icon res={r} label={false} /><span>{name}</span></button>)}</div>
+    <Sheet title={name} close={close}>
+      <p>{does}{first !== undefined && ` First: ${RES[first]}. Choose one more.`}</p>
+      {why ? <p class="quiet">{why}</p> : two || card === 'festival'
+        ? <div class="picks">{RES.map((res, r) => <button class={`card r${r}`} disabled={two && bank[r] <= Number(first === r)} onClick={() => (!two ? play(r) : first === undefined ? setFirst(r) : play(first, r))}><Icon res={r} label={false} /><span>{res}</span></button>)}</div>
+        : <button class="go" onClick={() => play()}>Play {name}</button>}
     </Sheet>
   )
 }
 
-function Toll({ hand, act }: { hand: Hand; act: (a: Action) => void }) {
+function Discard({ hand, act }: { hand: Hand; act: (a: Action) => void }) {
   const [cards, setCards] = useState(empty)
-  const n = sum(cards), owed = toll(sum(hand))
+  const n = sum(cards), owed = discard(sum(hand))
   return (
-    <Sheet title="The storm takes its toll">
-      <p>You hold more than {HAND_LIMIT} resources, so you lose half. Choose {owed}.</p>
-      <Steppers value={cards} max={(r) => (n < owed ? hand[r] : cards[r])} set={setCards} />
-      <button class="go" disabled={n !== owed} onClick={() => act({ t: 'toll', cards })}>{n === owed ? 'Give up these resources' : `${n} of ${owed} chosen`}</button>
+    <Sheet title="The robber strikes">
+      <p>You hold more than {HAND_LIMIT} resources, so you give up half. Choose {owed}.</p>
+      <Steppers value={cards} held={hand} max={(r) => (n < owed ? hand[r] : cards[r])} set={setCards} />
+      <button class="go" disabled={n !== owed} onClick={() => act({ t: 'discard', cards })}>{n === owed ? 'Give up these resources' : `${n} of ${owed} chosen`}</button>
     </Sheet>
   )
+}
+
+/** Keeps the screen on while the game is in view, where the browser allows it. */
+function useAwake() {
+  useEffect(() => {
+    let lock: WakeLockSentinel | undefined
+    const hold = async () => { if (!document.hidden) lock = await navigator.wakeLock?.request('screen').catch(() => undefined) }
+    void hold()
+    document.addEventListener('visibilitychange', hold)
+    return () => { document.removeEventListener('visibilitychange', hold); void lock?.release() }
+  }, [])
 }
 
 /** Counts down to `ends`. It isn't announced, because it changes every second. */
@@ -190,27 +200,8 @@ function Clock({ ends }: { ends: number }) {
   return <span class={`clock ${left <= 10 ? 'low' : ''}`} role="timer" aria-live="off">{Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}</span>
 }
 
-const Log = ({ g, colours, count }: { g: View; colours: string[]; count?: number }) => (
-  <ol class="log">{g.log.slice(count ? -count : 0).reverse().map((l) => <li><b style={{ '--c': colours[l.seat] }}>{g.players[l.seat].name}</b> {l.text}</li>)}</ol>
-)
-
-const Help = ({ close }: { close: () => void }) => (
-  <Sheet title="How to play" close={close}>
-    <p>Be first to <b>{GOAL} light</b>. A town is worth 1 and a lighthouse 2.</p>
-    <ul class="help">
-      <li><b>Each turn,</b> roll the dice. Islands showing that number give a card to every town on their corners, and two to every lighthouse.</li>
-      <li><b>Then</b> trade and build as much as you like. Towns need at least two edges between them.</li>
-      <li><b>The bank</b> holds a set number of each resource. If a roll owes more than it has left, nobody gets that resource, unless only one player is owed.</li>
-      <li><b>On a 7,</b> anyone holding more than {HAND_LIMIT} resources loses half, rounded down. The roller moves the storm, which shuts down an island and takes a card from a neighbour.</li>
-      <li><b>Long Span:</b> 2 light for the longest unbroken line of at least 5 roads.</li>
-      <li><b>Stormbreaker:</b> 2 light for playing the most Stormcallers, at least 3.</li>
-      <li><b>Skydocks:</b> a town beside a balloon gets its better bank rate.</li>
-      <li><b>Cards:</b> play one a turn, but not on the turn you buy it.</li>
-      <li><b>Out of time:</b> if the turn timer runs out, or you lose connection for two minutes on your turn, the game rolls for you and ends your turn. Nobody can play your turn for you.</li>
-    </ul>
-    <h3>Costs</h3>
-    <ul class="costs">{Object.entries(COST).map(([k, c]) => <li>{k}<Cards hand={c} /></li>)}</ul>
-  </Sheet>
+const Log = ({ g, colours }: { g: View; colours: string[] }) => (
+  <ol class="log">{g.log.toReversed().map((l) => <li key={l.id}><b style={{ '--c': colours[l.seat] }}>{g.players[l.seat].name}</b> {l.text}</li>)}</ol>
 )
 
 function prompt(g: View, me: number, mode: Piece | null, seats: RoomState['seats']) {
@@ -219,13 +210,13 @@ function prompt(g: View, me: number, mode: Piece | null, seats: RoomState['seats
     const away = waitingOn(g).filter((s) => !seats[s].online)
     if (away.length) return `Waiting for ${list(away.map((s) => g.players[s].name))} to reconnect`
     const names = list(waitingOn(g).map((s) => g.players[s].name))
-    return g.phase === 'setup' ? `${names} is settling in` : g.phase === 'toll' ? `Waiting for ${names} to pay the storm` : `${names}’s turn`
+    return g.phase === 'setup' ? `${names} is settling in` : g.phase === 'discard' ? `Waiting for ${names} to give up resources` : `${names}’s turn`
   }
   if (g.phase === 'setup') return g.setupVert === null ? `Place your ${g.setup < g.players.length ? 'first' : 'second'} town` : 'Add a road beside it'
-  if (g.phase === 'storm') return 'Move the storm to an island'
-  if (g.phase === 'roll') return 'Your turn. Roll the dice'
-  if (g.phase === 'toll') return 'The storm takes its toll'
+  if (g.phase === 'robber') return 'Choose where the robber goes. It blocks that island'
   if (g.freeRoads) return `Place ${g.freeRoads} free ${g.freeRoads > 1 ? 'roads' : 'road'}`
+  if (g.phase === 'roll') return 'Your turn. Roll the dice'
+  if (g.phase === 'discard') return 'The robber strikes. Give up half'
   return mode ? `Choose where to build your ${mode}` : 'Trade, build or end your turn'
 }
 
@@ -235,15 +226,19 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
   const main = mine && g.phase === 'main'
   const [mode, setMode] = useState<Piece | null>(null)
   const [panel, setPanel] = useState<Panel>(null)
-  const [stormHex, setStormHex] = useState<number | null>(null)
+  const [chosen, setChosen] = useState<number>() // on a touch screen, the spot waiting to be confirmed
+  const [robberHex, setRobberHex] = useState<number | null>(null)
+  const since = useRef(0) // when this step began
   const act = (action: Action) => send({ t: 'act', action })
   const colours = state.seats.map((s) => COLOURS[s.colour][1])
   const ends = useMemo(() => state.left === null ? null : Date.now() + state.left, [state])
   const [muted, toggleMute] = useMute()
   useFlights(g.map, g.roll)
   useSounds(g, me)
-  useEffect(() => { setMode(null); setStormHex(null); if (!main) setPanel((p) => (p === 'help' || p === 'log' || p === 'settings' ? p : null)) }, [g.phase, g.turn])
+  useEffect(() => { setMode(null); setRobberHex(null); since.current = Date.now(); setPanel((p) => (p === 'trade' ? null : p)) }, [g.phase, g.turn])
   const asked = waitingOn(g).includes(me)
+  useAwake()
+  useEffect(() => { if (asked) navigator.vibrate?.(150) }, [asked])
   useEffect(() => {
     document.title = asked ? 'Your move · Lanternreach' : 'Lanternreach'
     return () => { document.title = 'Lanternreach' }
@@ -251,91 +246,128 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
 
   const spots = { road: roadSpots(g, me, g.setupVert), town: townSpots(g, me, g.phase === 'setup'), lighthouse: lighthouseSpots(g, me) }
   const left = piecesLeft(g, me)
-  const canBuild = (p: Piece) => main && left[p] > 0 && spots[p].length > 0 && has(hand, COST[p])
-  const victims = (hex: number) => stormVictims(g, hex, me, (s) => g.players[s].cards)
+  /** Why this can't be built or bought now, if it can't. */
+  const unable = (what: Piece | 'card') => {
+    if (!mine) return 'You can build on your own turn.'
+    if (!main) return g.phase === 'roll' ? 'Roll the dice first.' : 'Finish this step first.'
+    if (!has(hand, COST[what])) return `You still need ${named(COST[what].map((n, r) => Math.max(0, n - hand[r])))}.`
+    if (what === 'card') return g.deck ? null : 'There are no cards left.'
+    if (!left[what]) return `You’ve used all your ${what}s.`
+    if (spots[what].length) return null
+    return { road: 'You have nowhere to add a road.', lighthouse: 'You need a town to turn into a lighthouse.', town: 'Add a road first. A town needs a free corner on your road, two edges from any other town.' }[what]
+  }
+  const [note, setNote] = useState('')
+  useEffect(() => setNote(''), [state])
+  /** A button that says why when it can't be used yet. */
+  const unless = (why: string | null | false, go: () => void) => ({ 'aria-disabled': !!why, onClick: () => (why ? setNote(why) : (setNote(''), go())) })
+  const finish = g.freeRoads > 0 && 'Place your free roads first.'
+  const victims = (hex: number) => robberVictims(g, hex, me, (s) => g.players[s].cards)
 
+  useEffect(() => setChosen(undefined), [g.phase, g.turn, g.setupVert, g.freeRoads, mode])
   let targets: Targets | undefined
   const building: Piece | null = !mine ? null : g.phase === 'setup' ? (g.setupVert === null ? 'town' : 'road')
-    : main ? (g.freeRoads ? 'road' : mode && canBuild(mode) ? mode : null) : null
+    : g.freeRoads && (main || g.phase === 'roll') ? 'road' : mode && !unable(mode) ? mode : null
   if (building) targets = {
     kind: building === 'road' ? 'edge' : 'vert', ids: spots[building], label: `Build a ${building}`,
     pick: (at) => { act({ t: building, at }); setMode(null) },
   }
-  else if (mine && g.phase === 'storm' && stormHex === null) targets = {
-    kind: 'hex', ids: g.terrain.flatMap((_, i) => (i === g.storm ? [] : [i])), label: 'Send the storm here',
-    pick: (hex) => { const v = victims(hex); if (v.length > 1) setStormHex(hex); else act({ t: 'storm', hex, from: v[0] }) },
+  else if (mine && g.phase === 'robber' && robberHex === null) targets = {
+    kind: 'hex', ids: [-1, ...g.terrain.keys()].filter((i) => i !== g.robber), label: 'Send the robber to',
+    pick: (hex) => { const v = victims(hex); if (v.length > 1) setRobberHex(hex); else act({ t: 'robber', hex, from: v[0] }) },
   }
 
-  const playable = (o: View['players'][0]['omens']) => (o ?? []).map((c) => ({
-    ...c, ok: mine && !g.played && c.type !== 'keepsake' && c.turn < g.turnNo && (g.phase === 'main' || (g.phase === 'roll' && c.type === 'stormcaller')),
-  }))
+  const place = targets?.pick
+  if (targets && place && matchMedia('(pointer: coarse)').matches) Object.assign(targets, { chosen, pick: (id: number) => (id === chosen ? place(id) : setChosen(id)) })
+
+  const omens = (Object.keys(OMENS) as Omen[]).map((type) => ({ type, held: my.omens!.filter((o) => o.type === type) })).filter((o) => o.held.length)
+  /** Why this card can't be played now, if it can't. */
+  const held = (type: Omen) => {
+    if (type === 'keepsake') return 'You don’t need to play it.'
+    if (!my.omens!.some((o) => o.type === type && o.turn < g.turnNo)) return 'You can play it from your next turn.'
+    if (!mine || (!main && g.phase !== 'roll')) return 'You can play it on your turn.'
+    return g.played ? 'You’ve already played a card this turn.' : null
+  }
+  const hidden = my.omens!.filter((o) => o.type === 'keepsake').length
+  const bought = useRef(my.omens!.length)
+  useEffect(() => { // shows a new card as soon as it's bought
+    if (my.omens!.length > bought.current) setPanel(my.omens!.at(-1)!.type)
+    bought.current = my.omens!.length
+  }, [my.omens!.length])
   const over = g.phase === 'over'
+  const canPropose = g.phase === 'main' && !g.offer?.counters[me] && (!g.offer || !sum(g.offer.give) || g.offer.replies[me] === false)
+  const offered = !!g.offer && sum(g.offer.give) > 0 // rather than only proposals from other players
 
   return (
     <div class="table" style={{ '--me': colours[me] }}>
-      <div class="sea"><Board key={`${g.map}${g.nums}`} game={g} colours={colours} targets={targets} controls /></div>
+      <div class="sea"><Board key={`${g.map}${g.nums}`} game={g} names={g.players.map((p) => p.name)} colours={colours} targets={targets} controls /></div>
 
       <div key={`${g.turn}${g.phase}`} class={`prompt ${asked ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} lit the Reach` : prompt(g, me, mode, state.seats)}
         {ends !== null && <Clock ends={ends} />}
+        {place && chosen !== undefined && <button class="go here" onClick={() => place(chosen)}>{g.phase === 'robber' ? 'Send here' : 'Build here'}</button>}
         {mode && main && <button class="link" onClick={() => setMode(null)}>Cancel</button>}
       </div>
 
+      <div class="latest" role="log">{g.log.slice(-6).map((l) => <p key={l.id}><b>{g.players[l.seat].name}</b> {l.text}</p>)}</div>
+
       <aside>
+        <p class="goal">First to {GOAL} light wins{hidden > 0 && !over && `. ${hidden} of yours is hidden`}</p>
         {g.players.map((p, s) => (
           <div id={`seat${s}`} class={`seat ${waitingOn(g).includes(s) ? 'active' : ''}`} style={{ '--c': colours[s] }}>
-            <span class="light" title={`${p.light} light`}>{p.light}</span>
-            <div><b>{p.name}{s === me && ' (you)'}</b>
-              <small><span>{p.cards} {p.cards === 1 ? 'resource' : 'resources'}</span><span>{p.omenCount} {p.omenCount === 1 ? 'card' : 'cards'}</span></small>
-              <small class="awards">{!state.seats[s].online && <em class="away">Away</em>}{g.span?.seat === s && <em>Long Span {g.span.len}</em>}{g.breaker === s && <em>Stormbreaker {p.calls}</em>}</small>
+            <span class="light" title={`${p.light} light${hidden && s === me ? `, ${hidden} of it hidden from the others` : ''}`}>{p.light}</span>
+            <div><b>{p.name}{s === me && ' (you)'}{!state.seats[s].online && <em class="away"> Away</em>}</b>
+              <small class="stats">
+                <Stat art="M4 3h9v14H4zM15 6l5 1.5-4 13-7-2h6z" n={p.cards} word={p.cards === 1 ? 'resource' : 'resources'} />
+                <Stat art="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" n={p.omenCount} word={p.omenCount === 1 ? 'card' : 'cards'} />
+                <Stat art="M7 2h10l5 20h-7l-1-5h-4l-1 5H2zM10.7 6l-.4 3h3.4l-.4-3z" n={p.span} word="road length" award={g.span?.seat === s && 'Long Span'} />
+                <Stat art="M12 1l9 4v7c0 5-4 9-9 11-5-2-9-6-9-11V5z" n={p.guards} word={p.guards === 1 ? 'Guard' : 'Guards'} award={g.watch === s && 'Night Watch'} />
+              </small>
             </div>
           </div>
         ))}
         <p class="paper vault"><b>Bank</b><Left bank={g.bank} /></p>
-        <div class="paper chronicle"><Log g={g} colours={colours} count={7} /></div>
+        <div class="paper chronicle" tabIndex={0} role="region" aria-label="Log"><Log g={g} colours={colours} /></div>
         <nav><button class="chip" onClick={() => setPanel(panel === 'settings' ? null : 'settings')}>Settings</button><button class="chip only-small" onClick={() => setPanel(panel === 'log' ? null : 'log')}>Log</button><button class="chip" onClick={() => setPanel(panel === 'help' ? null : 'help')}>How to play</button></nav>
       </aside>
 
       <footer>
         <div class="hand">
           {hand.map((n, r) => <div id={`card${r}`} class={`card r${r} ${n ? '' : 'none'}`}><Icon res={r} label={false} /><span>{RES[r]}</span><b key={n}>{n}</b></div>)}
-          {playable(my.omens).map((o) => <button class="card omen" disabled={!o.ok} title={OMENS[o.type][1]} onClick={() => setPanel(o.type)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.500L22 12l-7.500 2.5L12 22l-2.5-7.500L2 12l7.500-2.5z" fill="#ffd970" /></svg><span>{OMENS[o.type][0]}</span></button>)}
+          {omens.map(({ type, held: { length } }) => <button class={`card omen ${held(type) ? 'later' : ''}`} onClick={() => setPanel(panel === type ? null : type)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" fill="#ffd970" /></svg><span>{OMENS[type][0]}</span>{length > 1 && <b>{length}</b>}</button>)}
         </div>
         <div class="builds">
           {PIECES.map((p) => (
-            <button class={`build ${mode === p ? 'on' : ''}`} disabled={!canBuild(p)} aria-pressed={mode === p} onClick={() => setMode(mode === p ? null : p)} title={`${left[p]} left`}>
-              <span>{p}</span><Cards hand={COST[p]} />
+            <button class={`build ${mode === p ? 'on' : ''}`} {...unless(unable(p), () => setMode(mode === p ? null : p))} aria-pressed={mode === p}>
+              <span>{p}</span><Cards hand={COST[p]} /><small>{left[p]} left</small>
             </button>
           ))}
-          <button class="build" disabled={!main || !g.deck || !has(hand, COST.card)} onClick={() => act({ t: 'omen' })} title={`${g.deck} left`}><span>card</span><Cards hand={COST.card} /></button>
+          <button class="build" {...unless(unable('card'), () => act({ t: 'omen' }))}><span>card</span><Cards hand={COST.card} /><small>{g.deck} left</small></button>
         </div>
         <div class="turn">
           {g.roll && <Dice roll={g.roll} />}
           <div class="acts">
-            {main && !g.offer && <button class="plain" disabled={!sum(hand)} onClick={() => setPanel(panel === 'trade' ? null : 'trade')}>Trade</button>}
-            {mine && g.phase === 'roll' && <button class="go big" onClick={() => act({ t: 'roll' })}>Roll dice</button>}
-            {main && <button class="go big" onClick={() => act({ t: 'end' })}>End turn</button>}
+            {g.phase === 'main' && !g.freeRoads && (mine ? !offered : canPropose) && <button class="plain" {...unless(!sum(hand) && 'You have nothing to trade.', () => setPanel(panel === 'trade' ? null : 'trade'))}>Trade</button>}
+            {mine && g.phase === 'roll' && <button class="go big" {...unless(finish, () => act({ t: 'roll' }))}>Roll dice</button>}
+            {main && <button class="go big" {...unless(finish, () => { if (Date.now() - since.current > 800) act({ t: 'end' }) /* not the second tap of a double tap on Roll */ })}>End turn</button>}
           </div>
         </div>
       </footer>
 
-      {g.phase === 'toll' && g.owes.includes(me) && <Toll hand={hand} act={act} />}
-      {g.offer && <Offer g={g} me={me} act={act} />}
-      {stormHex !== null && <Sheet title="Take a card from" close={() => setStormHex(null)}>
-        <div class="row">{victims(stormHex).map((s) => <button class="go" style={{ background: colours[s] }} onClick={() => act({ t: 'storm', hex: stormHex, from: s })}>{g.players[s].name}</button>)}</div>
+      {g.phase === 'discard' && g.owes.includes(me) && <Discard hand={hand} act={act} />}
+      {g.offer && !(panel === 'trade' && !offered) && <Offer g={g} me={me} act={act} />}
+      {g.phase === 'robber' && robberHex !== null && <Sheet title="Take a card from" close={() => setRobberHex(null)}>
+        <div class="row">{victims(robberHex).map((s) => <button class="go" style={{ background: colours[s] }} onClick={() => act({ t: 'robber', hex: robberHex, from: s })}>{g.players[s].name}</button>)}</div>
       </Sheet>}
       {panel === 'help' && <Help close={() => setPanel(null)} />}
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><Log g={g} colours={colours} /></Sheet>}
       {panel === 'settings' && <Sheet title="Settings" close={() => setPanel(null)}>
         <ColourPicker seats={state.seats} you={me} send={send} />
         <button class="plain" aria-pressed={!muted} onClick={toggleMute}>Sound is {muted ? 'off' : 'on'}</button>
-        {state.host && <><h3>Host</h3><HostControls playing send={send} /></>}
+        {state.host && <><h3>Host</h3><Timer value={state.settings} set={(settings) => send({ t: 'settings', settings })} /><HostControls playing send={send} /></>}
       </Sheet>}
-      {panel === 'trade' && main && !g.offer && <Trade g={g} me={me} act={act} close={() => setPanel(null)} />}
-      {(panel === 'windfall' || panel === 'festival') && <Choose title={OMENS[panel][0]} note={OMENS[panel][1]} count={panel === 'windfall' ? 2 : 1} bank={panel === 'windfall' ? g.bank : undefined} close={() => setPanel(null)}
-        done={([res, res2]) => { act({ t: 'play', card: panel, res, res2 }); setPanel(null) }} />}
-      {(panel === 'stormcaller' || panel === 'tailwind') && <Sheet title={OMENS[panel][0]} close={() => setPanel(null)}>
-        <p>{OMENS[panel][1]}</p><button class="go" onClick={() => { act({ t: 'play', card: panel }); setPanel(null) }}>Play {OMENS[panel][0]}</button>
-      </Sheet>}
+      {panel === 'trade' && main && !offered && <Trade g={g} me={me} act={act} close={() => setPanel(null)} />}
+      {panel === 'trade' && !mine && canPropose && <Counter title={`Propose a trade to ${g.players[g.turn].name}`} start={{ give: empty(), get: empty() }} hand={hand} act={act} close={() => setPanel(null)} />}
+      {panel && panel in OMENS && <Play key={panel} card={panel as Omen} why={held(panel as Omen)} bank={g.bank} act={act} close={() => setPanel(null)} />}
+      {note && <p class="toast note" role="status">{note}</p>}
       {over && <Victory g={g} me={me} colours={colours} again={state.host ? () => send({ t: 'lobby' }) : undefined} />}
     </div>
   )

@@ -8,7 +8,7 @@ function tally(g: View, seat: number) {
   const line = (n: number, one: string) => (n ? [`${n} ${one}${n > 1 ? 's' : ''}`] : [])
   return [
     ...line(built(2), 'lighthouse'), ...line(built(1), 'town'), ...line(keepsakes, 'keepsake'),
-    ...(g.span?.seat === seat ? ['Long Span'] : []), ...(g.breaker === seat ? ['Stormbreaker'] : []),
+    ...(g.span?.seat === seat ? ['Long Span'] : []), ...(g.watch === seat ? ['Night Watch'] : []),
   ].join(', ')
 }
 

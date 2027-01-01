@@ -1,7 +1,9 @@
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
-import { SUPPLY } from '../shared/engine.ts'
+import { SUPPLY, TIMERS } from '../shared/engine.ts'
 import type { Settings } from '../shared/engine.ts'
+import { COLOURS } from '../shared/messages.ts'
+import type { FromClient, RoomState } from '../shared/messages.ts'
 
 /** The map's outline, small enough to choose by. */
 const Mini = ({ map }: { map: MapId }) => {
@@ -10,9 +12,24 @@ const Mini = ({ map }: { map: MapId }) => {
   return <svg class="mini" viewBox={`${left} ${top} ${Math.max(...xs) - left} ${Math.max(...ys) - top}`} aria-hidden="true">{HEXES.map((h) => <polygon points={h.verts.map((v) => `${VERTS[v].x},${VERTS[v].y}`).join(' ')} />)}</svg>
 }
 
-/** Map and bank size for the next game. Everyone sees them; only the host gets `set`. */
+/** Your own piece colour. Nobody can take one that is in use. */
+export const ColourPicker = ({ seats, you, send }: { seats: RoomState['seats']; you: number; send: (m: FromClient) => void }) => (
+  <fieldset class="swatches">
+    <legend>Your colour</legend>
+    {COLOURS.map(([name, c], colour) => {
+      const owner = seats.find((s) => s.colour === colour)
+      return <label style={{ '--c': c }} title={owner && owner !== seats[you] ? `${name}, taken by ${owner.name}` : name}>
+        <input type="radio" name="colour" aria-label={name} checked={owner === seats[you]} disabled={owner && owner !== seats[you]} onChange={() => send({ t: 'colour', colour })} />
+      </label>
+    })}
+  </fieldset>
+)
+
+const limit = (seconds: number) => (!seconds ? 'No limit' : seconds < 120 ? `${seconds} seconds` : `${seconds / 60} minutes`)
+
+/** Map, bank and timer for the next game. Everyone sees them; only the host gets `set`. */
 export function GameSettings({ value, players, set }: { value: Settings; players: number; set?: (s: Settings) => void }) {
-  if (!set) return <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank.</p>
+  if (!set) return <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank. {value.timer ? `${limit(value.timer)} for each turn.` : 'No turn timer.'}</p>
   const maps = Object.keys(MAPS) as MapId[]
   return (
     <div class="settings">
@@ -20,13 +37,14 @@ export function GameSettings({ value, players, set }: { value: Settings; players
         <fieldset disabled={players > seats}>
           <legend>Maps for up to {seats} players</legend>
           {maps.filter((id) => MAPS[id].seats === seats).map((id) => (
-            <label class="option"><input type="radio" name="map" checked={value.map === id} onChange={() => set({ map: id, supply: MAPS[id].supply })} /><Mini map={id} />{MAPS[id].name}</label>
+            <label class="option"><input type="radio" name="map" checked={value.map === id} onChange={() => set({ ...value, map: id, supply: MAPS[id].supply })} /><Mini map={id} />{MAPS[id].name}</label>
           ))}
         </fieldset>
       ))}
       <p class="quiet">{MAPS[value.map].note} {MAPS[value.map].HEXES.length} islands, dealt afresh each game.</p>
       <label>Bank: how many of each resource<input type="number" inputMode="numeric" min={SUPPLY.min} max={SUPPLY.max} required value={value.supply}
         onChange={(e) => { if (e.currentTarget.reportValidity()) set({ ...value, supply: e.currentTarget.valueAsNumber }) }} /></label>
+      <label>Time for each turn<select value={value.timer} onChange={(e) => set({ ...value, timer: Number(e.currentTarget.value) })}>{TIMERS.map((t) => <option value={t}>{limit(t)}</option>)}</select></label>
     </div>
   )
 }

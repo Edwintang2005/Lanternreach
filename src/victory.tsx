@@ -1,7 +1,5 @@
 import { useState } from 'preact/hooks'
-import type { Settings, View } from '../shared/engine.ts'
-import { COLOURS } from './board.tsx'
-import { GameSettings } from './settings.tsx'
+import type { View } from '../shared/engine.ts'
 
 /** Where each player's light came from, biggest pieces first. */
 function tally(g: View, seat: number) {
@@ -19,12 +17,12 @@ const LANTERNS = Array.from({ length: 34 }, (_, i) => ({
   animationDuration: `${8 + ((i * 7) % 8)}s`, animationDelay: `${0.8 + ((i * 13) % 70) / 10}s`,
 }))
 
-export function Victory({ g, me, settings, set, again }: { g: View; me: number; settings: Settings; set?: (s: Settings) => void; again: () => void }) {
+export function Victory({ g, me, colours, again }: { g: View; me: number; colours: string[]; again?: () => void }) {
   const [open, setOpen] = useState(true)
   const winner = g.players[g.turn]
   if (!open) return <button class="go reopen" onClick={() => setOpen(true)}>Show results</button>
   return (
-    <div class="victory" style={{ '--c': COLOURS[g.turn] }} role="dialog" aria-label="Results">
+    <div class="victory" style={{ '--c': colours[g.turn] }} role="dialog" aria-label="Results">
       <div class="rays" aria-hidden="true" />
       <div class="lanterns" aria-hidden="true">
         {LANTERNS.map((style, i) => (
@@ -39,15 +37,14 @@ export function Victory({ g, me, settings, set, again }: { g: View; me: number; 
         <h2>{g.turn === me ? 'You lit the Reach!' : `${winner.name} lit the Reach!`}</h2>
         <ol class="final">
           {g.players.map((p, s) => ({ p, s })).sort((a, b) => Number(b.s === g.turn) - Number(a.s === g.turn) || b.p.light - a.p.light).map(({ p, s }, i) => (
-            <li style={{ '--c': COLOURS[s], animationDelay: `${1.5 + i * 0.18}s` }}><span class="light">{p.light}</span><div><b>{p.name}{s === me && ' (you)'}</b><small>{tally(g, s)}</small></div></li>
+            <li style={{ '--c': colours[s], animationDelay: `${1.5 + i * 0.18}s` }}><span class="light">{p.light}</span><div><b>{p.name}{s === me && ' (you)'}</b><small>{tally(g, s)}</small></div></li>
           ))}
         </ol>
         <div class="row">
-          {set && <button class="go big" onClick={again}>Play again</button>}
+          {again && <button class="go big" onClick={again}>Play again</button>}
           <button class="plain" onClick={() => setOpen(false)}>See the board</button>
         </div>
-        {set && <details class="paper"><summary>Change the map or bank</summary><GameSettings value={settings} players={g.players.length} set={set} /></details>}
-        {!set && <p>Your host can start another game.</p>}
+        <p>{again ? 'This takes everyone back to the lobby to get ready.' : 'Your host can take everyone back to the lobby for another game.'}</p>
       </section>
     </div>
   )

@@ -19,6 +19,7 @@ export const LIMIT = { road: 15, town: 5, lighthouse: 4 }
 export const GOAL = 10
 export const HAND_LIMIT = 7
 export const SUPPLY = { min: 5, max: 99 }
+export const TIMERS = [0, 30, 60, 90, 120, 180, 300] // seconds for each turn, 0 for no limit
 
 interface Dock { edge: number; res: number } // res -1 accepts anything
 interface Player {
@@ -27,8 +28,8 @@ interface Player {
   omens: { type: Omen; turn: number }[]
   calls: number
 }
-export interface Settings { map: MapId; supply: number } // supply is how many of each resource exist
-export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply }
+export interface Settings { map: MapId; supply: number; timer: number } // supply is how many of each resource exist
+export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply, timer: 0 }
 /** Both sides are from the point of view of the player whose turn it is. */
 export interface Deal { give: Hand; get: Hand }
 export interface Offer extends Deal { replies: Record<number, boolean>; counters: Record<number, Deal> }
@@ -184,7 +185,7 @@ export function makeMap(map: MapId, rng: Rng): Pick<Game, 'map' | 'terrain' | 'n
   return { map, terrain, nums, docks }
 }
 
-export function newGame(names: string[], { map, supply }: Settings, rng: Rng): Game {
+export function newGame(names: string[], { map, supply }: Pick<Settings, 'map' | 'supply'>, rng: Rng): Game {
   const first = Math.floor(rng() * names.length)
   const deck = Object.entries(MIX[map].deck).flatMap(([type, n]) => Array<Omen>(n).fill(type as Omen))
   return {
@@ -519,7 +520,7 @@ function mainAction(g: Game, seat: number, a: Action) {
 export const waitingOn = (g: Pick<Game, 'phase' | 'owes' | 'turn'>) =>
   g.phase === 'over' ? [] : g.phase === 'toll' ? g.owes : [g.turn]
 
-/** The simplest legal move, used to keep a game going when someone has dropped out. */
+/** The simplest legal move, used when someone runs out of time. */
 export function idleMove(g: Game, seat: number, rng: Rng): Action {
   const pick = (list: number[]) => list[Math.floor(rng() * list.length)]
   switch (g.phase) {
@@ -540,6 +541,18 @@ export function idleMove(g: Game, seat: number, rng: Rng): Action {
       return { t: 'storm', hex, from: stormVictims(g, hex, seat, (s) => sum(g.players[s].hand))[0] }
     }
     default: return { t: 'end' }
+  }
+}
+
+/** Changes whenever the turn clock starts again: for each placement, each turn, and while the storm is being paid. */
+export const stage = (g: Game) => `${g.setup}.${g.turnNo}.${g.phase === 'toll'}`
+
+/** Makes the simplest moves for whoever is holding up this stage, as long as `late` says their time has run out. */
+export function timeUp(g: Game, late: (seat: number) => boolean, rng: Rng) {
+  const now = stage(g)
+  for (const seat of waitingOn(g).filter(late)) {
+    say(g, seat, 'ran out of time')
+    while (stage(g) === now && waitingOn(g).includes(seat)) apply(g, seat, idleMove(g, seat, rng), rng)
   }
 }
 

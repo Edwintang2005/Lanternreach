@@ -32,15 +32,17 @@ When running locally, each browser tab is a separate player, so you can try a wh
 
 1. Open the site and sign in with the host passcode. You stay signed in for a week.
 2. Choose **Start a game**, then enter your name to take a seat.
-3. Pick a map. Five or six players need one of the larger maps. Each map suggests a bank size, which you can change.
-4. Send the invite link to your friends. Start once everyone has joined.
+3. Pick a map. Five or six players need one of the larger maps. The background shows its shape with an example deal, and each map suggests a bank size. You can also set a time limit for each turn.
+4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again.
 
 Good to know:
 
 - Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby.
 - Refreshing the page or losing connection keeps your seat, as long as you come back in the same browser.
-- If someone drops out, **Play on for** makes simple moves for them when it's their turn.
-- You can change the map and bank between games from the win screen.
+- Nobody can play or skip someone else's turn, not even the host. If a player's time runs out, the game itself makes the simplest moves for them: it rolls, moves the storm if it has to and ends the turn.
+- With no time limit, that only happens to a player who has lost connection for two minutes while the game is waiting for them. They can come back at any time.
+- The clock stops while nobody is connected.
+- After a game, **Play again** takes everyone back to the lobby, where you can change the settings and people can join or leave.
 - Rooms are deleted after 48 hours without activity.
 
 The rules are in the game, under **How to play**.
@@ -90,6 +92,8 @@ The game runs on [Cloudflare Workers](https://developers.cloudflare.com/workers/
    ```bash
    npm run deploy -- --secrets-file .env.live
    ```
+
+If you've connected the repository to Cloudflare, every push to `main` publishes too.
 
 Avoid publishing during a game, because it briefly disconnects everyone.
 

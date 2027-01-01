@@ -8,8 +8,6 @@ import { Mark } from './icons.tsx'
 import { useZoom } from './zoom.ts'
 import type { Frame } from './zoom.ts'
 
-// Chosen to stay apart for people with red-green colour blindness too.
-export const COLOURS = ['#f4523f', '#2387f0', '#1f6b34', '#7c3fe0', '#c43a96', '#12b0b0']
 const PX = 100, PY = 86
 const at = (p: { x: number; y: number }): [number, number] => [Math.round(p.x * PX), Math.round(p.y * PY)]
 const move = ([x, y]: [number, number]) => `translate(${x} ${y})`
@@ -215,7 +213,8 @@ const Burst = ({ big }: { big: boolean }) => (
 
 const MOTES = Array.from({ length: 16 }, (_, i) => ({ x: ((i * 311) % 1060) - 490, y: ((i * 197) % 880) - 430, d: i }))
 
-export function Board({ game: g, targets, controls }: { game: Scene; targets?: Targets; controls?: boolean }) {
+/** `colours` holds each seat's piece colour. */
+export function Board({ game: g, colours, targets, controls }: { game: Scene; colours: string[]; targets?: Targets; controls?: boolean }) {
   const view = useMemo(() => frame(g.map), [g.map])
   const { gestures, step, zoom, max } = useZoom(view)
   const { HEXES, VERTS } = MAPS[g.map]
@@ -233,14 +232,14 @@ export function Board({ game: g, targets, controls }: { game: Scene; targets?: T
         <g key={`r${g.roll!.id}-${i}`} transform={move(at(h))}><path d={TOP} class="yield" /></g>
       ))}
       {g.edges.map((s, e) => s !== null && (
-        <g key={`e${e}`} class={before.edges[e] === s ? 'road' : 'road new'} style={{ '--c': COLOURS[s] }}>
+        <g key={`e${e}`} class={before.edges[e] === s ? 'road' : 'road new'} style={{ '--c': colours[s] }}>
           <path d={span(g.map, e)} transform="translate(0 9)" stroke="#2d1747" stroke-opacity=".3" stroke-width="15" />
           <path d={span(g.map, e)} stroke="#35204f" stroke-width="19" /><path d={span(g.map, e)} stroke="#fff1d6" stroke-width="14" />
           <path d={span(g.map, e)} stroke="var(--c)" stroke-width="10" /><path d={span(g.map, e)} stroke="#2d1747" stroke-opacity=".35" stroke-width="10" stroke-dasharray="2 7" stroke-linecap="butt" />
         </g>
       ))}
       {g.verts.map((b, v) => ({ b, v })).sort((m, n) => VERTS[m.v].y - VERTS[n.v].y).map(({ b, v }) => b && (
-        <g key={`v${v}-${b.lit}`} transform={move(at(VERTS[v]))} style={{ '--c': COLOURS[b.seat] }}>
+        <g key={`v${v}-${b.lit}`} transform={move(at(VERTS[v]))} style={{ '--c': colours[b.seat] }}>
           <g class={before.verts[v]?.lit === b.lit ? '' : 'rise'}><use href={b.lit === 2 ? '#lighthouse' : '#town'} /></g>
           {before.verts[v]?.lit !== b.lit && <Burst big={b.lit === 2} />}
         </g>

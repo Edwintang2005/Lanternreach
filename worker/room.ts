@@ -1,6 +1,6 @@
 import { DurableObject } from 'cloudflare:workers'
 import { MAPS } from '../shared/board.ts'
-import { DEFAULTS, MAX_SEATS, SUPPLY, RuleError, apply, idleMove, newGame, viewFor, waitingOn } from '../shared/engine.ts'
+import { DEFAULTS, SUPPLY, RuleError, apply, idleMove, newGame, viewFor, waitingOn } from '../shared/engine.ts'
 import type { Game, Settings } from '../shared/engine.ts'
 import type { FromClient, FromServer } from '../shared/messages.ts'
 import type { Env } from './index.ts'
@@ -78,7 +78,7 @@ export class Room extends DurableObject<Env> {
       case 'join': {
         if (seat >= 0) return
         if (state.game) throw new RuleError('This game has already started')
-        if (state.seats.length >= MAX_SEATS) throw new RuleError('This game is full')
+        if (state.seats.length >= MAPS[state.settings.map].seats) throw new RuleError('This game is full')
         const name = String(m.name).trim().slice(0, 16)
         if (!name) throw new RuleError('Enter a name')
         if (state.seats.some((s) => s.name.toLowerCase() === name.toLowerCase())) throw new RuleError('Someone already has that name')
@@ -102,6 +102,7 @@ export class Room extends DurableObject<Env> {
         hostOnly()
         const { map, supply } = m.settings
         if (!Object.hasOwn(MAPS, map)) throw new RuleError('Choose a map')
+        if (state.seats.length > MAPS[map].seats) throw new RuleError(`${MAPS[map].name} has room for ${MAPS[map].seats} players`)
         if (!Number.isInteger(supply) || supply < SUPPLY.min || supply > SUPPLY.max) throw new RuleError(`The bank can hold ${SUPPLY.min} to ${SUPPLY.max} of each resource`)
         state.settings = { map, supply }
         return

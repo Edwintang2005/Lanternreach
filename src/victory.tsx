@@ -46,7 +46,7 @@ export function Victory({ g, me, settings, set, again }: { g: View; me: number; 
           {set && <button class="go big" onClick={again}>Play again</button>}
           <button class="plain" onClick={() => setOpen(false)}>See the board</button>
         </div>
-        {set && <details class="paper"><summary>Change the map or bank</summary><GameSettings value={settings} set={set} /></details>}
+        {set && <details class="paper"><summary>Change the map or bank</summary><GameSettings value={settings} players={g.players.length} set={set} /></details>}
         {!set && <p>Your host can start another game.</p>}
       </section>
     </div>

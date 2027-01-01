@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
-import { COST, DEFAULTS, GOAL, apply, bankRate, townSpots, roadSpots, has, idleMove, light, lighthouseSpots, newGame, piecesLeft, spanLength, viewFor, waitingOn } from '../shared/engine.ts'
+import { COST, DEFAULTS, GOAL, apply, bankRate, townSpots, roadSpots, has, idleMove, light, lighthouseSpots, makeMap, newGame, piecesLeft, pips, spanLength, viewFor, waitingOn } from '../shared/engine.ts'
 import type { Action, Game, Omen } from '../shared/engine.ts'
 
 const seeded = (s: number) => () => {
@@ -15,7 +15,7 @@ const seeded = (s: number) => () => {
 function greedy(g: Game, s: number, rng: () => number): Action {
   const { VERTS } = MAPS[g.map]
   const p = g.players[s], left = piecesLeft(g, s)
-  const worth = (v: number) => VERTS[v].hexes.reduce((t, h) => t + 6 - Math.abs(7 - g.nums[h]), 0)
+  const worth = (v: number) => VERTS[v].hexes.reduce((t, h) => t + pips(g.nums[h]), 0)
   const best = (l: number[]) => l.reduce((a, b) => (worth(b) > worth(a) ? b : a))
   if (g.phase === 'setup' && g.setupVert === null) return { t: 'town', at: best(townSpots(g, s, true)) }
   if (g.phase !== 'main') return idleMove(g, s, rng)
@@ -29,24 +29,34 @@ function greedy(g: Game, s: number, rng: () => number): Action {
   if (!spots.length && roads.length && left.road && has(p.hand, COST.road)) return { t: 'road', at: roads[Math.floor(rng() * roads.length)] }
   const give = p.hand.findIndex((n, r) => n > bankRate(g, s, r))
   const get = p.hand.indexOf(Math.min(...p.hand.filter((_, r) => g.bank[r])))
-  if (give >= 0 && g.bank[get]) return { t: 'bank', give, get }
+  if (give >= 0 && get !== give && g.bank[get]) return { t: 'bank', give, get }
   return { t: 'end' }
 }
 
-test('each map has the expected shape', () => {
-  for (const [id, islands] of [['reach', 21], ['drift', 18]] as const) {
+test('each map has the expected shape and deals a fair board', () => {
+  const shapes: Record<MapId, [islands: number, coast: number]> = {
+    reach: [21, 36], first: [18, 30], drift: [18, 34], crescent: [21, 50], moth: [24, 50], great: [28, 38], winds: [30, 54], halo: [30, 42], lace: [30, 42],
+  }
+  for (const id of Object.keys(shapes) as MapId[]) {
     const { HEXES, COAST, EDGES } = MAPS[id]
-    assert.equal(HEXES.length, islands)
-    assert.equal(COAST.length, EDGES.filter((e) => e.hexes.length === 1).length - 6)
+    assert.deepEqual([HEXES.length, COAST.length], shapes[id], id)
+    for (let seed = 0; seed < 100; seed++) {
+      const { terrain, nums, docks } = makeMap(id, seeded(seed))
+      assert.deepEqual([terrain.length, nums.length], [HEXES.length, HEXES.length], id)
+      const touching = EDGES.flatMap((e) => (e.hexes.length === 2 ? [e.hexes] : []))
+      assert.ok(touching.every(([a, b]) => nums[a] !== nums[b] && pips(nums[a]) + pips(nums[b]) < 10), `${id} ${seed}: reds or equal numbers touch`)
+      assert.ok(HEXES.every((_, h) => touching.filter((p) => p.includes(h) && terrain[p[0]] === terrain[p[1]]).length < 2), `${id} ${seed}: a resource clumps`)
+      assert.equal(new Set(docks.map((d) => d.edge)).size, docks.length)
+    }
   }
 })
 
 test('whole games finish with sound state and no leaked secrets', () => {
-  for (const map of Object.keys(MAPS) as MapId[]) for (const supply of [10, 20]) {
+  for (const map of Object.keys(MAPS) as MapId[]) for (const supply of [10, MAPS[map].supply]) {
   const turns: number[] = []
   for (let seed = 0; seed < 150; seed++) {
-    const rng = seeded(seed), n = 2 + (seed % 3)
-    const g = newGame(['A', 'B', 'C', 'D'].slice(0, n), { map, supply }, rng)
+    const rng = seeded(seed), n = 2 + (seed % (MAPS[map].seats - 1))
+    const g = newGame(['A', 'B', 'C', 'D', 'E', 'F'].slice(0, n), { map, supply }, rng)
     for (let i = 0; g.phase !== 'over'; i++) {
       assert.ok(i < 6000, `seed ${seed} stalled`)
       const s = waitingOn(g)[0]

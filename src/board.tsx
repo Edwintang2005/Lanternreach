@@ -2,13 +2,14 @@ import type { ComponentChildren } from 'preact'
 import { useMemo, useRef } from 'preact/hooks'
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
-import { RES } from '../shared/engine.ts'
+import { RES, pips } from '../shared/engine.ts'
 import type { View } from '../shared/engine.ts'
 import { Mark } from './icons.tsx'
 import { useZoom } from './zoom.ts'
 import type { Frame } from './zoom.ts'
 
-export const COLOURS = ['#f4523f', '#2387f0', '#4fae3a', '#8c48e6']
+// Chosen to stay apart for people with red-green colour blindness too.
+export const COLOURS = ['#f4523f', '#2387f0', '#1f6b34', '#7c3fe0', '#c43a96', '#12b0b0']
 const PX = 100, PY = 86
 const at = (p: { x: number; y: number }): [number, number] => [Math.round(p.x * PX), Math.round(p.y * PY)]
 const move = ([x, y]: [number, number]) => `translate(${x} ${y})`
@@ -126,7 +127,7 @@ const Defs = () => (
 )
 
 const Island = ({ hex, terrain, num }: { hex: number; terrain: number; num: number }) => {
-  const land = LAND[terrain], dots = 6 - Math.abs(7 - num), hot = dots === 5
+  const land = LAND[terrain], dots = pips(num), hot = dots === 5
   const nudge = (i: number) => ((hex * 7 + i * 5) % 9) - 4
   const flip = (i: number) => ((hex + i) % 2 ? -1 : 1)
   return (

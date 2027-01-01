@@ -1,6 +1,6 @@
 # Lanternreach
 
-An online board game for 2 to 4 players. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 light.
+An online board game for 2 to 6 players. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 light.
 
 Only the host can start a game. Friends join from an invite link, with no account needed.
 
@@ -32,7 +32,7 @@ When running locally, each browser tab is a separate player, so you can try a wh
 
 1. Open the site and sign in with the host passcode. You stay signed in for a week.
 2. Choose **Start a game**, then enter your name to take a seat.
-3. Pick the map and the size of the bank.
+3. Pick a map. Five or six players need one of the larger maps. Each map suggests a bank size, which you can change.
 4. Send the invite link to your friends. Start once everyone has joined.
 
 Good to know:
@@ -44,6 +44,30 @@ Good to know:
 - Rooms are deleted after 48 hours without activity.
 
 The rules are in the game, under **How to play**.
+
+## Maps
+
+| Map | Islands | Players | What it's like |
+| --- | --- | --- | --- |
+| Lanternreach | 21 | 2 to 4 | A pinwheel with three short arms |
+| First Isle | 18 | 2 to 4 | A homage to Catan: its classic layout, docks, numbers and card mix, with the Eye as the desert |
+| Long Drift | 18 | 2 to 4 | A long, thin chain where roads meet early |
+| Crescent | 21 | 2 to 4 | A moon around a wide bay |
+| Lantern Moth | 24 | 2 to 4 | Two broad wings that only meet beside the Eye |
+| Great Isle | 28 | 2 to 6 | Catan's 5–6 player layout, docks, numbers and card mix, with two gaps as the deserts |
+| Six Winds | 30 | 2 to 6 | A great wheel with an arm for everyone |
+| Halo | 30 | 2 to 6 | A ring around a huge gap, with no short cuts |
+| Skylace | 30 | 2 to 6 | A net of islands full of holes |
+
+Every game deals a new board, and every board is checked before you see it:
+
+- Two red numbers (6 and 8), two equal numbers, or a 2 and a 12 never touch.
+- No three islands of one resource sit together.
+- No resource gets mostly good or mostly poor numbers.
+- A dock that favours one resource is never beside an island that makes it.
+- If everyone takes the best starting corner left on their turn, nobody ends up more than one pip (one chance in 36) ahead.
+
+To add a map, give its shape in `shared/board.ts` and what it's dealt from in `shared/engine.ts`.
 
 ## Put it online
 

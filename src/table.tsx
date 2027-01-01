@@ -2,7 +2,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { MapId } from '../shared/board.ts'
 import {
-  COST, GOAL, HAND_LIMIT, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, piecesLeft, stormVictims, sum, toll, waitingOn,
+  COST, GOAL, HAND_LIMIT, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, piecesLeft, stormVictims, sum, toll, waitingOn,
 } from '../shared/engine.ts'
 import type { Action, Deal, Hand, Omen, Roll, View } from '../shared/engine.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
@@ -141,7 +141,7 @@ function Offer({ g, me, act }: { g: View; me: number; act: (a: Action) => void }
     )
   }
   const mine: Deal = { give: o.get, get: o.give }, sent = o.counters[me], reply = o.replies[me]
-  if (countering) return <Counter start={mine} hand={hand} act={act} close={() => setCountering(false)} />
+  if (countering) return <Counter start={sent ? { give: sent.get, get: sent.give } : mine} hand={hand} act={act} close={() => setCountering(false)} />
   return (
     <Sheet title={`${them} offers a trade`}>
       <Terms {...(sent ? { give: sent.get, get: sent.give } : mine)} />
@@ -156,13 +156,13 @@ function Offer({ g, me, act }: { g: View; me: number; act: (a: Action) => void }
   )
 }
 
-function Choose({ title, note, count, done, close }: { title: string; note: string; count: number; done: (picked: number[]) => void; close: () => void }) {
+function Choose({ title, note, count, bank, done, close }: { title: string; note: string; count: number; bank?: Hand; done: (picked: number[]) => void; close: () => void }) {
   const [picked, setPicked] = useState<number[]>([])
   const pick = (r: number) => (picked.length + 1 === count ? done([...picked, r]) : setPicked([...picked, r]))
   return (
     <Sheet title={title} close={close}>
       <p>{note}{picked.length > 0 && ` First: ${RES[picked[0]]}. Choose one more.`}</p>
-      <div class="picks">{RES.map((name, r) => <button class={`card r${r}`} onClick={() => pick(r)}><Icon res={r} label={false} /><span>{name}</span></button>)}</div>
+      <div class="picks">{RES.map((name, r) => <button class={`card r${r}`} disabled={bank && bank[r] <= picked.filter((p) => p === r).length} onClick={() => pick(r)}><Icon res={r} label={false} /><span>{name}</span></button>)}</div>
     </Sheet>
   )
 }
@@ -204,7 +204,7 @@ const Help = ({ close }: { close: () => void }) => (
 function prompt(g: View, me: number, mode: Piece | null) {
   const mine = waitingOn(g).includes(me)
   if (!mine) {
-    const names = waitingOn(g).map((s) => g.players[s].name).join(' and ')
+    const names = list(waitingOn(g).map((s) => g.players[s].name))
     return g.phase === 'setup' ? `${names} is settling in` : g.phase === 'toll' ? `Waiting for ${names} to pay the storm` : `${names}’s turn`
   }
   if (g.phase === 'setup') return g.setupVert === null ? `Place your ${g.setup < g.players.length ? 'first' : 'second'} town` : 'Add a road beside it'
@@ -226,7 +226,12 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
   const [muted, toggleMute] = useMute()
   useFlights(g.map, g.roll)
   useSounds(g, me)
-  useEffect(() => { setMode(null); setStormHex(null); if (!main) setPanel(null) }, [g.phase, g.turn])
+  useEffect(() => { setMode(null); setStormHex(null); if (!main) setPanel((p) => (p === 'help' || p === 'log' ? p : null)) }, [g.phase, g.turn])
+  const asked = waitingOn(g).includes(me)
+  useEffect(() => {
+    document.title = asked ? 'Your move · Lanternreach' : 'Lanternreach'
+    return () => { document.title = 'Lanternreach' }
+  }, [asked])
 
   const spots = { road: roadSpots(g, me, g.setupVert), town: townSpots(g, me, g.phase === 'setup'), lighthouse: lighthouseSpots(g, me) }
   const left = piecesLeft(g, me)
@@ -253,9 +258,9 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
 
   return (
     <div class="table" style={{ '--me': COLOURS[me] }}>
-      <div class="sea"><Board key={g.map} game={g} targets={targets} controls /></div>
+      <div class="sea"><Board key={`${g.map}${g.nums}`} game={g} targets={targets} controls /></div>
 
-      <div key={`${g.turn}${g.phase}`} class={`prompt ${waitingOn(g).includes(me) ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} lit the Reach` : prompt(g, me, mode)}
+      <div key={`${g.turn}${g.phase}`} class={`prompt ${asked ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} lit the Reach` : prompt(g, me, mode)}
         {mode && main && <button class="link" onClick={() => setMode(null)}>Cancel</button>}
       </div>
 
@@ -306,7 +311,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       {panel === 'help' && <Help close={() => setPanel(null)} />}
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><Log g={g} /></Sheet>}
       {panel === 'trade' && main && !g.offer && <Trade g={g} me={me} act={act} close={() => setPanel(null)} />}
-      {(panel === 'windfall' || panel === 'festival') && <Choose title={OMENS[panel][0]} note={OMENS[panel][1]} count={panel === 'windfall' ? 2 : 1} close={() => setPanel(null)}
+      {(panel === 'windfall' || panel === 'festival') && <Choose title={OMENS[panel][0]} note={OMENS[panel][1]} count={panel === 'windfall' ? 2 : 1} bank={panel === 'windfall' ? g.bank : undefined} close={() => setPanel(null)}
         done={([res, res2]) => { act({ t: 'play', card: panel, res, res2 }); setPanel(null) }} />}
       {(panel === 'stormcaller' || panel === 'tailwind') && <Sheet title={OMENS[panel][0]} close={() => setPanel(null)}>
         <p>{OMENS[panel][1]}</p><button class="go" onClick={() => { act({ t: 'play', card: panel }); setPanel(null) }}>Play {OMENS[panel][0]}</button>

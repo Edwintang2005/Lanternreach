@@ -4,7 +4,7 @@ import './style.css'
 import { render } from 'preact'
 import { useEffect, useMemo, useState } from 'preact/hooks'
 import { MAPS } from '../shared/board.ts'
-import { MAX_SEATS, makeMap } from '../shared/engine.ts'
+import { makeMap } from '../shared/engine.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 import { Board, COLOURS, Sky } from './board.tsx'
 import { GameSettings } from './settings.tsx'
@@ -26,7 +26,7 @@ function Home() {
   const [host, setHost] = useState<boolean>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  useEffect(() => { fetch('/api/host').then((r) => r.json()).then((yes: boolean) => setHost(yes)) }, [])
+  useEffect(() => { fetch('/api/host').then((r) => r.json()).then((yes: boolean) => setHost(yes), () => setHost(false)) }, [])
 
   const post = async (path: string, body?: string) => {
     setBusy(true)
@@ -68,6 +68,7 @@ function Home() {
 function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => void }) {
   const [copied, setCopied] = useState(false)
   const { you, host, seats, started } = state
+  const room = MAPS[state.settings.map].seats
   const join = (e: SubmitEvent) => {
     e.preventDefault()
     send({ t: 'join', name: String(new FormData(e.target as HTMLFormElement).get('name')) })
@@ -83,13 +84,13 @@ function Lobby({ state, send }: { state: RoomState; send: (m: FromClient) => voi
       <section class="paper hero">
         <h1>Lanternreach</h1>
         <ul class="seats">
-          {Array.from({ length: MAX_SEATS }, (_, i) => seats[i]
+          {Array.from({ length: room }, (_, i) => seats[i]
             ? <li style={{ '--c': COLOURS[i] }}><i />{seats[i].name}{i === you && ' (you)'}{!seats[i].online && <small>away</small>}
                 {host && i !== you && <button class="link" onClick={() => send({ t: 'remove', seat: i })}>Remove</button>}</li>
             : <li class="empty"><i />Open seat</li>)}
         </ul>
-        {you < 0 && seats.length < MAX_SEATS && <form onSubmit={join}><label>Your name<input name="name" maxLength={16} autocomplete="nickname" required /></label><button class="go">Join</button></form>}
-        {(host || you >= 0) && <GameSettings value={state.settings} set={host ? (settings) => send({ t: 'settings', settings }) : undefined} />}
+        {you < 0 && seats.length < room && <form onSubmit={join}><label>Your name<input name="name" maxLength={16} autocomplete="nickname" required /></label><button class="go">Join</button></form>}
+        {(host || you >= 0) && <GameSettings value={state.settings} players={seats.length} set={host ? (settings) => send({ t: 'settings', settings }) : undefined} />}
         {host && <button class="plain" onClick={copy}>{copied ? 'Invite link copied' : 'Copy invite link'}</button>}
         {host && you >= 0 && <button class="go" disabled={seats.length < 2} onClick={() => send({ t: 'start' })}>{seats.length < 2 ? 'Waiting for another player' : `Start with ${seats.length} players`}</button>}
         {!host && you >= 0 && <p class="quiet">You’re in. Your host will start the game.</p>}

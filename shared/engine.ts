@@ -1,6 +1,9 @@
 import { MAPS } from './board.ts'
 import type { MapId } from './board.ts'
 
+/** Joins names as a sentence would: a, b and c. */
+export const list = (names: string[]) => new Intl.ListFormat('en-GB').format(names)
+
 export const RES = ['wood', 'silk', 'honey', 'copper', 'crystal'] as const
 export type Hand = number[]
 export type Omen = 'stormcaller' | 'tailwind' | 'windfall' | 'festival' | 'keepsake'
@@ -16,7 +19,6 @@ export const LIMIT = { road: 15, town: 5, lighthouse: 4 }
 export const GOAL = 10
 export const HAND_LIMIT = 7
 export const SUPPLY = { min: 5, max: 99 }
-export const MAX_SEATS = 4
 
 interface Dock { edge: number; res: number } // res -1 accepts anything
 interface Player {
@@ -26,7 +28,7 @@ interface Player {
   calls: number
 }
 export interface Settings { map: MapId; supply: number } // supply is how many of each resource exist
-export const DEFAULTS: Settings = { map: 'reach', supply: 20 }
+export const DEFAULTS: Settings = { map: 'reach', supply: MAPS.reach.supply }
 /** Both sides are from the point of view of the player whose turn it is. */
 export interface Deal { give: Hand; get: Hand }
 export interface Offer extends Deal { replies: Record<number, boolean>; counters: Record<number, Deal> }
@@ -101,35 +103,90 @@ function shuffle<T>(list: T[], rng: Rng): T[] {
   return a
 }
 
-const MIX: Record<MapId, { terrain: number[]; nums: number[] }> = {
-  reach: {
-    terrain: [0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4],
-    nums: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 11, 12],
+/** How many of the 36 dice rolls give this number. */
+export const pips = (n: number) => 6 - Math.abs(7 - n)
+
+const DECK: Record<Omen, number> = { stormcaller: 13, keepsake: 4, tailwind: 3, windfall: 3, festival: 2 }
+const BIG_DECK: Record<Omen, number> = { stormcaller: 19, keepsake: 5, tailwind: 4, windfall: 4, festival: 3 }
+/** What each map is dealt from: how many islands of each resource, how many of each number, and its docks (-1 takes anything). */
+interface Mix { lands: Hand; nums: number[]; docks: number[]; deck: Record<Omen, number> }
+const SMALL: Mix = { lands: [5, 4, 4, 4, 4], nums: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1], deck: DECK }
+const LARGE: Mix = {
+  lands: [6, 6, 6, 6, 6], docks: [0, 1, 2, 3, 4, -1, -1, -1, -1, -1, -1, -1], deck: BIG_DECK,
+  nums: [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12],
+}
+const MIX: Record<MapId, Mix> = {
+  reach: SMALL,
+  first: { lands: [4, 3, 4, 4, 3], nums: [2, 3, 3, 4, 4, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1, -1], deck: { stormcaller: 14, keepsake: 5, tailwind: 2, windfall: 2, festival: 2 } },
+  drift: { lands: [4, 3, 3, 4, 4], nums: [2, 3, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1], deck: DECK },
+  crescent: SMALL,
+  moth: { lands: [5, 5, 4, 5, 5], nums: [2, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 12], docks: [0, 1, 2, 3, 4, -1, -1, -1, -1], deck: DECK },
+  great: {
+    lands: [6, 5, 6, 6, 5], docks: [0, 1, 2, 2, 3, 4, -1, -1, -1, -1, -1], deck: { stormcaller: 20, keepsake: 5, tailwind: 3, windfall: 3, festival: 3 },
+    nums: [2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 8, 8, 8, 9, 9, 9, 10, 10, 10, 11, 11, 11, 12, 12],
   },
-  drift: {
-    terrain: [0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4],
-    nums: [2, 3, 4, 4, 5, 5, 5, 6, 6, 8, 8, 9, 9, 10, 10, 10, 11, 12],
-  },
+  winds: LARGE, halo: LARGE, lace: LARGE,
 }
 
+/** Shuffles a list, then swaps pairs until `faults` finds nothing wrong, starting again if it gets stuck. */
+function fair(list: number[], faults: (l: number[]) => number, rng: Rng): number[] {
+  for (;;) {
+    const l = shuffle(list, rng)
+    let left = faults(l)
+    for (let tries = 0; left && tries < 500; tries++) {
+      const i = Math.floor(rng() * l.length), j = Math.floor(rng() * l.length);
+      [l[i], l[j]] = [l[j], l[i]]
+      const now = faults(l)
+      if (now <= left) left = now
+      else [l[i], l[j]] = [l[j], l[i]]
+    }
+    if (!left) return l
+  }
+}
+
+/** How far apart the players' starting corners end up, in pips, if everyone takes the best one left when they place. */
+function draftGap(map: MapId, nums: number[]) {
+  const { VERTS, seats, across } = MAPS[map]
+  const worth = VERTS.map((v) => v.hexes.reduce((t, h) => t + pips(nums[h]), 0))
+  const totals = Array<number>(seats).fill(0)
+  for (let i = 0; i < 2 * seats; i++) {
+    const at = worth.indexOf(Math.max(...worth))
+    totals[i < seats ? i : 2 * seats - 1 - i] += worth[at]
+    for (const v of [at, ...VERTS[at].edges.map((e) => across(e, at))]) worth[v] = 0
+  }
+  return Math.max(...totals) - Math.min(...totals)
+}
+
+/** Deals a new board that is different every time but gives everyone a fair start. */
 export function makeMap(map: MapId, rng: Rng): Pick<Game, 'map' | 'terrain' | 'nums' | 'docks'> {
-  const { COAST, EDGES } = MAPS[map]
-  const terrain = shuffle(MIX[map].terrain, rng)
-  const hot = (n: number) => n === 6 || n === 8
+  const { HEXES, VERTS, EDGES, COAST } = MAPS[map]
+  const { lands, nums: numbers, docks: kinds } = MIX[map]
+  const count = <T>(l: T[], bad: (x: T, i: number) => unknown) => l.filter(bad).length
+  const pairs = EDGES.flatMap((e) => (e.hexes.length === 2 ? [e.hexes] : []))
+
+  // No three islands of one resource in a row or a clump.
+  const terrain = fair(lands.flatMap((n, res) => Array<number>(n).fill(res)), (t) =>
+    count(HEXES, (_, h) => count(pairs, ([a, b]) => (a === h || b === h) && t[a] === t[b]) > 1), rng)
+
+  // Equal numbers, two reds or two of 2 and 12 never touch, no resource gets all the good or bad
+  // numbers, and nobody is ahead or behind just because of when they place.
+  const mean = numbers.reduce((t, n) => t + pips(n), 0) / numbers.length
   let nums: number[]
-  do nums = shuffle(MIX[map].nums, rng)
-  while (EDGES.some(({ hexes: [a, b] }) => b !== undefined && hot(nums[a]) && hot(nums[b])))
-  const kinds = shuffle([0, 1, 2, 3, 4, -1, -1, -1], rng)
-  const docks = kinds.map((res, i) => ({ res, edge: COAST[Math.floor((i * COAST.length) / kinds.length)] }))
+  do nums = fair(numbers, (l) =>
+    count(pairs, ([a, b]) => l[a] === l[b] || (pips(l[a]) === pips(l[b]) && [1, 5].includes(pips(l[a]))))
+    + count(lands, (n, res) => Math.abs(l.reduce((t, x, h) => t + (terrain[h] === res ? pips(x) : 0), 0) / n - mean) > 0.75), rng)
+  while (draftGap(map, nums) > 1)
+
+  // A dock that favours a resource is never beside an island that makes it.
+  const edges = kinds.map((_, i) => COAST[Math.floor((i * COAST.length) / kinds.length)])
+  const docks = fair(kinds, (k) => count(edges, (e, i) => [EDGES[e].a, EDGES[e].b].some((v) => VERTS[v].hexes.some((h) => terrain[h] === k[i]))), rng)
+    .map((res, i) => ({ res, edge: edges[i] }))
   return { map, terrain, nums, docks }
 }
 
 export function newGame(names: string[], { map, supply }: Settings, rng: Rng): Game {
   const first = Math.floor(rng() * names.length)
-  const deck: Omen[] = [
-    ...Array<Omen>(13).fill('stormcaller'), ...Array<Omen>(4).fill('keepsake'),
-    ...Array<Omen>(3).fill('tailwind'), ...Array<Omen>(3).fill('windfall'), ...Array<Omen>(2).fill('festival'),
-  ]
+  const deck = Object.entries(MIX[map].deck).flatMap(([type, n]) => Array<Omen>(n).fill(type as Omen))
   return {
     ...makeMap(map, rng),
     bank: Array<number>(5).fill(supply),
@@ -270,7 +327,7 @@ function rollDice(g: Game, rng: Rng) {
       roll.gains.push({ ...c, n })
     }
   })
-  say(g, g.turn, `rolled ${total}${short.length ? `, but the bank ran short of ${short.join(' and ')}` : ''}`)
+  say(g, g.turn, `rolled ${total}${short.length ? `, but the bank ran short of ${list(short)}` : ''}`)
   g.phase = 'main'
 }
 

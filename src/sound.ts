@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { waitingOn } from '../shared/engine.ts'
 import type { View } from '../shared/engine.ts'
 
 // Every sound is made here from tones and noise, so there are no audio files to load.
@@ -123,6 +124,6 @@ export function useSounds(g: View, me: number) {
       const said = g.log.at(-1)!.text
       if (said.startsWith('traded') && said !== was.log.at(-1)!.text) play.trade()
     }
-    if (g.turn === me && g.turn !== was.turn) play.turn()
+    if (waitingOn(g).includes(me) && !waitingOn(was).includes(me)) play.turn()
   }, [g])
 }

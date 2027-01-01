@@ -1,4 +1,4 @@
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 
 export interface Frame { left: number; top: number; width: number; height: number }
 
@@ -9,10 +9,20 @@ const clamp = (n: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, n
 /** Pinch, drag and wheel for an SVG. It moves the viewBox directly, so panning doesn't redraw the board. */
 export function useZoom(frame: Frame) {
   const svg = useRef<SVGSVGElement>(null)
-  const view = useRef({ zoom: 1, x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 })
+  const home = { zoom: 1, x: frame.left + frame.width / 2, y: frame.top + frame.height / 2 }
+  const view = useRef(home)
   const fingers = useRef(new Map<number, { x: number; y: number }>())
   const travel = useRef(0)
   const [zoom, setZoom] = useState(1)
+  const [moved, setMoved] = useState(false)
+
+  const show = (v: typeof home) => {
+    const w = frame.width / v.zoom, h = frame.height / v.zoom
+    view.current = v
+    svg.current!.setAttribute('viewBox', `${v.x - w / 2} ${v.y - h / 2} ${w} ${h}`)
+    setZoom(v.zoom)
+    setMoved(v.zoom > 1 || Math.hypot(v.x - home.x, v.y - home.y) > 1)
+  }
 
   /** Zooms by `factor`, keeping whatever was under `from` under `to`. */
   const shift = (from: { x: number; y: number }, to: { x: number; y: number }, factor: number) => {
@@ -20,16 +30,12 @@ export function useZoom(frame: Frame) {
     const fit = Math.min(box.width / frame.width, box.height / frame.height)
     const midX = box.left + box.width / 2, midY = box.top + box.height / 2
     const next = clamp(v.zoom * factor, 1, MAX)
-    const w = frame.width / next, h = frame.height / next
     const x = v.x + (from.x - midX) / (fit * v.zoom) - (to.x - midX) / (fit * next)
     const y = v.y + (from.y - midY) / (fit * v.zoom) - (to.y - midY) / (fit * next)
-    view.current = {
-      zoom: next,
-      x: clamp(x, frame.left + w / 2, frame.left + frame.width - w / 2),
-      y: clamp(y, frame.top + h / 2, frame.top + frame.height - h / 2),
-    }
-    svg.current!.setAttribute('viewBox', `${view.current.x - w / 2} ${view.current.y - h / 2} ${w} ${h}`)
-    setZoom(next)
+    // Where there is room to spare, the map can slide until it touches the side.
+    const reach = (size: number, room: number) => Math.max(room / (fit * next) - size, size - size / next) / 2
+    const dx = reach(frame.width, box.width), dy = reach(frame.height, box.height)
+    show({ zoom: next, x: clamp(x, home.x - dx, home.x + dx), y: clamp(y, home.y - dy, home.y + dy) })
   }
 
   const centre = () => {
@@ -68,5 +74,11 @@ export function useZoom(frame: Frame) {
     const box = svg.current!.getBoundingClientRect(), mid = { x: box.left + box.width / 2, y: box.top + box.height / 2 }
     shift(mid, mid, factor)
   }
-  return { gestures, step, zoom, max: MAX }
+  // Keeps a map that was moved to one side on screen when there is less room.
+  useEffect(() => {
+    const watch = new ResizeObserver(([{ contentRect: r }]) => { if (r.width && r.height) step(1) })
+    watch.observe(svg.current!)
+    return () => watch.disconnect()
+  }, [])
+  return { gestures, step, zoom, max: MAX, recentre: moved && (() => show(home)) }
 }

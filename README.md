@@ -53,6 +53,7 @@ Good to know:
 
 - Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby, and they can leave.
 - Only whoever started the game gets its host controls. Anyone else who knows the passcode joins as an ordinary player. The controls stay with the browser the game was started in, so you can't manage it from another device.
+- Drag the map to move it, and scroll or pinch to zoom. On a wide screen you can slide it to either side. The button above **+** puts it back in the middle.
 - Refreshing the page or losing connection keeps your seat, as long as you come back in the same browser.
 - Nobody can play or skip someone else's turn, not even the host. If a player's time runs out, the game itself makes the simplest moves for them: it rolls, moves the robber if it has to and ends the turn.
 - If you turn the time limit off, that only happens to a player who has lost connection for two minutes while the game is waiting for them. After that, their turns pass within seconds until they come back, which they can do at any time.

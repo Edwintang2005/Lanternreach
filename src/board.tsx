@@ -239,7 +239,7 @@ const MOTES = Array.from({ length: 16 }, (_, i) => ({ x: ((i * 311) % 1060) - 49
 /** `colours` holds each seat's piece colour. */
 export function Board({ game: g, names, colours, targets, controls }: { game: Scene; names?: string[]; colours: string[]; targets?: Targets; controls?: boolean }) {
   const view = useMemo(() => frame(g.map), [g.map])
-  const { gestures, step, zoom, max } = useZoom(view)
+  const { gestures, step, zoom, max, recentre } = useZoom(view)
   const { HEXES, VERTS } = MAPS[g.map]
   // The land is most of the drawing and never changes during a game, so it is only built once.
   const land = useMemo(() => <Land map={g.map} terrain={g.terrain} nums={g.nums} docks={g.docks} />, [JSON.stringify([g.terrain, g.nums, g.docks])])
@@ -286,6 +286,7 @@ export function Board({ game: g, names, colours, targets, controls }: { game: Sc
       {targets?.kind === 'vert' && spots}
     </svg>
     {controls && <div class="zoom">
+      {recentre && <button class="chip" aria-label="Recentre the map" title="Recentre the map" onClick={recentre}><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" /><path d="M12 2v5M12 17v5M2 12h5M17 12h5" /></svg></button>}
       <button class="chip" aria-label="Zoom in" disabled={zoom >= max} onClick={() => step(1.6)}>+</button>
       <button class="chip" aria-label="Zoom out" disabled={zoom <= 1} onClick={() => step(1 / 1.6)}>−</button>
     </div>}

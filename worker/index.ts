@@ -1,3 +1,4 @@
+import { CODE } from '../shared/messages.ts'
 import type { Room } from './room.ts'
 export { Room } from './room.ts'
 
@@ -7,6 +8,7 @@ export interface Env {
   HOST_PASSCODE: string
 }
 
+const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789' // for game codes, without the ones that look alike
 const WEEK = 7 * 24 * 3600
 const text = new TextEncoder()
 const hex = (b: ArrayBuffer) => [...new Uint8Array(b)].map((n) => n.toString(16).padStart(2, '0')).join('')
@@ -47,11 +49,11 @@ export default {
     if (route === 'GET /api/host') return Response.json(await isHost(req, env))
     if (route === 'POST /api/rooms') {
       if (!(await isHost(req, env))) return new Response('Only the host can start a game', { status: 403 })
-      const code = hex(crypto.getRandomValues(new Uint8Array(12)).buffer)
+      const code = Array.from(crypto.getRandomValues(new Uint8Array(8)), (n) => LETTERS[n % 32]).join('')
       return Response.json({ code, token: await env.ROOMS.getByName(code).create() })
     }
-    const code = pathname.match(/^\/api\/rooms\/([0-9a-f]{24})$/)?.[1]
-    if (code && req.headers.get('Upgrade') === 'websocket') return env.ROOMS.getByName(code).fetch(req)
+    const code = pathname.match(/^\/api\/rooms\/(\w+)$/)?.[1]
+    if (code && CODE.test(code) && req.headers.get('Upgrade') === 'websocket') return env.ROOMS.getByName(code).fetch(req)
     return new Response('Not found', { status: 404 })
   },
 } satisfies ExportedHandler<Env>

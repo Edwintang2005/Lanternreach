@@ -1,16 +1,26 @@
-# Lanternreach
+# Catan: Lanternreach edition
 
-An online board game for 2 to 6 players, inspired by Catan. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 victory points. It uses Catan's resources, cards and rules, with its own pieces, art and maps.
+An online board game for 2 to 6 players, inspired by Catan. Settle floating islands above a sea of cloud, link them with roads, raise lighthouses and be the first to 10 victory points. It uses Catan's resources, cards and rules, with its own pieces, art and maps. It's a fan project, and isn't made or endorsed by the makers of Catan.
 
-Starting a game needs the host passcode. Friends join from an invite link, with no account needed.
+Starting a game needs the host passcode. Friends join with an invite link or a game code, with no account needed.
 
 ![A four-player game, with the board in the middle, the players and log on the right, and your hand along the bottom](docs/game.webp)
 
-| The lobby | On a phone |
-| --- | --- |
-| ![The lobby, with players, colours and maps beside the board everyone will play on](docs/lobby.webp) | <img src="docs/phone.webp" alt="The same game on a phone, with the board above your hand and buttons" width="260"> |
-| **The end of a game** | |
-| ![The results, showing where each player's victory points came from](docs/victory.webp) | |
+### On a phone
+
+<p align="center">
+  <img src="docs/phone-join.webp" alt="The start page on a phone, with a box for the game code" width="32%">
+  <img src="docs/phone-lobby.webp" alt="The lobby on a phone, with the players, game code and colours" width="32%">
+  <img src="docs/phone-game.webp" alt="A game on a phone, with the board above your hand and buttons" width="32%">
+</p>
+
+### The lobby
+
+![The lobby, with players, the game code and colours beside the board everyone will play on](docs/lobby.webp)
+
+### The end of a game
+
+![The results, showing where each player's victory points came from](docs/victory.webp)
 
 ## Run it on your computer
 
@@ -47,12 +57,14 @@ When running locally, each browser tab is a separate player, so you can try a wh
    You can also choose **Fair dice**. Instead of rolling freely, the game deals from a shuffled deck of all 36 possible rolls, like Catan's Event Cards, so there are fewer long streaks. It reshuffles with five left, so nobody can work out the next roll.
 
    The robber starts with Catan's rule: on a 7, anyone holding more than 7 resources loses half. You can raise the safe hand to 9, 11 or 13, or change the loss to a third or nothing. This helps most with five or six players, who lose about twice as many as four do under the standard rule.
-4. Send the invite link to your friends. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again. Colours can't change once the game starts.
+4. Send your friends the invite link, or read them the game code to type in on the start page. They can look through all the maps, but only you can choose one. Everyone picks a colour and chooses **I'm ready**, then you can start. Changing the settings means everyone has to say they're ready again. Colours can't change once the game starts.
 
 Good to know:
 
-- Anyone with the invite link can take an open seat until the game starts. You can remove people from the lobby, and they can leave.
+- Anyone with the link or code can take an open seat until the game starts. After that, they can watch. People watching never see anyone's hand or hidden cards, and the players can see how many are watching. You can remove people from the lobby, and they can leave.
 - Only whoever started the game gets its host controls. Anyone else who knows the passcode joins as an ordinary player. The controls stay with the browser the game was started in, so you can't manage it from another device.
+- Roll with the button or by clicking the dice.
+- Each player has 15 roads, 5 towns and 4 lighthouses. Everyone buys development cards from one deck of 25, or 34 on the maps for six.
 - Drag the map to move it, and scroll or pinch to zoom. On a wide screen you can slide it to either side. The button above **+** puts it back in the middle.
 - Refreshing the page or losing connection keeps your seat, as long as you come back in the same browser.
 - Nobody can play or skip someone else's turn, not even the host. If a player's time runs out, the game itself makes the simplest moves for them: it rolls, moves the robber if it has to and ends the turn.

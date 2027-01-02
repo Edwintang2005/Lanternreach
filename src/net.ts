@@ -1,5 +1,10 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
+import { CODE } from '../shared/messages.ts'
 import type { FromClient, FromServer, RoomState } from '../shared/messages.ts'
+
+const path = location.pathname.replace('/r/', '')
+/** The game this page is for, or nothing on the start page. */
+export const code = CODE.test(path) ? path : undefined
 
 // Seats belong to a browser, so a refresh or a closed tab gets you back in.
 // In local development they belong to a tab, so several tabs can play each other.

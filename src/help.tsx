@@ -1,6 +1,6 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useRef } from 'preact/hooks'
-import { CARDS, COST } from '../shared/engine.ts'
+import { CARDS, COST, LIMIT } from '../shared/engine.ts'
 import type { Hand, Penalty, Settings } from '../shared/engine.ts'
 import { Icon } from './icons.tsx'
 
@@ -60,6 +60,8 @@ export const Help = ({ rule, close }: { rule: Penalty & Pick<Settings, 'goal' | 
       <li><b>Longest Road:</b> 2 victory points for the longest unbroken line of at least 5 roads.</li>
       <li><b>Largest Army:</b> 2 victory points for playing the most Knights, at least 3.</li>
     </ul>
+    <h3>Limits</h3>
+    <p>You have {LIMIT.road} roads, {LIMIT.town} towns and {LIMIT.lighthouse} lighthouses. Turning a town into a lighthouse gives you that town back to build again. Everyone buys development cards from one deck of 25, or 34 on the maps for six. Once it’s empty, there are no more.</p>
     <h3>Running out</h3>
     <p>If a roll owes more of a resource than the bank has, nobody gets any, unless only one player is owed. If your time runs out, or you lose connection for two minutes on your turn, the game makes the simplest moves for you. Nobody else can play your turn.</p>
     <h3>Costs</h3>

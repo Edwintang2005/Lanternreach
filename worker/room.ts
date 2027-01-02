@@ -94,7 +94,7 @@ export class Room extends DurableObject<Env> {
     const { 0: client, 1: server } = new WebSocketPair()
     if (!this.state) {
       server.accept()
-      server.close(4004, 'This invite link isn’t valid any more')
+      server.close(4004, 'There’s no game with this link or code. It may have ended.')
       return new Response(null, { status: 101, webSocket: client })
     }
     this.ctx.acceptWebSocket(server)
@@ -237,11 +237,12 @@ export class Room extends DurableObject<Env> {
       return { name: s.name, online, colour: s.colour, ready: s.ready && online, host: s.token === host }
     })
     const left = clock && Math.max(0, clock.ends - Date.now())
-    for (const ws of this.ctx.getWebSockets()) {
-      if (ws === closing) continue
+    const here = this.ctx.getWebSockets().filter((ws) => ws !== closing)
+    const watching = here.filter((ws) => !seats.some((s) => s.token === (ws.deserializeAttachment() as Conn).token)).length
+    for (const ws of here) {
       const { token } = ws.deserializeAttachment() as Conn
       const you = seats.findIndex((s) => s.token === token)
-      this.send(ws, { t: 'state', you, host: token === host, seats: list, settings, layout, left, started: !!game, game: game && you >= 0 ? viewFor(game, you) : null })
+      this.send(ws, { t: 'state', you, host: token === host, seats: list, settings, layout, left, watching, game: game && viewFor(game, you) })
     }
   }
 

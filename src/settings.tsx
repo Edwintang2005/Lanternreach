@@ -1,8 +1,10 @@
+import { useState } from 'preact/hooks'
 import { MAPS } from '../shared/board.ts'
 import type { MapId } from '../shared/board.ts'
 import { DEFAULTS, GOALS, LOSS, SAFE, SUPPLY, TIMERS } from '../shared/engine.ts'
 import type { Settings } from '../shared/engine.ts'
 import { fairDice, penalty, share } from './help.tsx'
+import { code } from './net.ts'
 import { COLOURS } from '../shared/messages.ts'
 import type { FromClient, RoomState } from '../shared/messages.ts'
 
@@ -26,6 +28,17 @@ export const ColourPicker = ({ seats, you, send }: { seats: RoomState['seats']; 
   </fieldset>
 )
 
+/** The two ways to let someone in: a code to read out, and a link to send. */
+export function Invite() {
+  const [copied, setCopied] = useState<boolean>()
+  const copy = async () => setCopied(await navigator.clipboard.writeText(location.href).then(() => true, () => false))
+  return <>
+    <p class="code">Game code<b>{code!.replace(/^(.{4})(.{4})$/, '$1-$2')}</b></p>
+    <button class="plain" onClick={copy}>{copied ? 'Invite link copied' : 'Copy invite link'}</button>
+    {copied === false && <label>Copy this link and send it to your friends<input readOnly value={location.href} onFocus={(e) => e.currentTarget.select()} /></label>}
+  </>
+}
+
 /** Ends the game being played, or closes the room for everyone. */
 export const HostControls = ({ playing, send }: { playing: boolean; send: (m: FromClient) => void }) => (
   <div class="row">
@@ -42,8 +55,15 @@ export const Timer = ({ value, set }: { value: Settings; set: (s: Settings) => v
 
 /** Map, bank, target, dice, robber and timer for the next game. Everyone sees them; only the host gets `set`. */
 export function GameSettings({ value, players, set }: { value: Settings; players: number; set?: (s: Settings) => void }) {
-  if (!set) return <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank. First to {value.goal} victory points. {value.timer ? `${limit(value.timer)} for each turn.` : 'No turn timer.'} {penalty(value)} {value.fair && fairDice}</p>
   const maps = Object.keys(MAPS) as MapId[]
+  if (!set) return <>
+    <p class="quiet">{MAPS[value.map].name} map, {value.supply} of each resource in the bank. First to {value.goal} victory points. {value.timer ? `${limit(value.timer)} for each turn.` : 'No turn timer.'} {penalty(value)} {value.fair && fairDice}</p>
+    <details>
+      <summary>See all {maps.length} maps</summary>
+      <p class="quiet">Only the host can change the map, so tell them which one you’d like.</p>
+      <ul class="maps">{maps.map((id) => <li class={id === value.map ? 'on' : ''}><Mini map={id} /><div><b>{MAPS[id].name}{id === value.map && ', chosen now'}</b><small>Up to {MAPS[id].seats} players, {MAPS[id].HEXES.length} islands. {MAPS[id].note}</small></div></li>)}</ul>
+    </details>
+  </>
   return (
     <div class="settings">
       {[4, 6].map((seats) => (

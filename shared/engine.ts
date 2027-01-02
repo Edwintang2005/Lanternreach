@@ -596,7 +596,7 @@ export function timeUp(g: Game, late: (seat: number) => boolean, rng: Rng) {
   }
 }
 
-/** What one player may see: other hands, other devs and the deck order are left out. */
+/** What one player may see: other hands, other devs and the deck order are left out. Someone watching is -1, and sees no hands at all. */
 export function viewFor(g: Game, me: number) {
   const over = g.phase === 'over', { rolls, ...open } = g
   return {

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import type { MapId } from '../shared/board.ts'
 import {
-  CARDS, COST, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
+  CARDS, COST, LIMIT, RES, bankRate, townSpots, roadSpots, has, lighthouseSpots, list, named, piecesLeft, robberVictims, sum, discard, waitingOn,
 } from '../shared/engine.ts'
 import type { Action, Deal, Hand, DevCard, Penalty, Roll, View } from '../shared/engine.ts'
 import { COLOURS } from '../shared/messages.ts'
@@ -10,13 +10,14 @@ import { Board, islandOnScreen } from './board.tsx'
 import type { Targets } from './board.tsx'
 import { Cards, Help, Sheet, share } from './help.tsx'
 import { Icon } from './icons.tsx'
-import { HostControls, Timer } from './settings.tsx'
+import { HostControls, Invite, Timer } from './settings.tsx'
 import { useMute, useSounds } from './sound.ts'
 import { Victory } from './victory.tsx'
 
 type Piece = 'road' | 'town' | 'lighthouse'
 type Panel = 'trade' | 'help' | 'log' | 'settings' | DevCard | null
 const PIECES: Piece[] = ['road', 'town', 'lighthouse']
+const title = document.title
 const empty = (): Hand => [0, 0, 0, 0, 0]
 const still = () => matchMedia('(prefers-reduced-motion: reduce)').matches
 
@@ -29,31 +30,30 @@ const Stat = ({ art, n, word, award }: { art: string; n: number; word: string; a
 )
 
 const PIPS = [[4], [0, 8], [0, 4, 8], [0, 2, 6, 8], [0, 2, 4, 6, 8], [0, 2, 3, 5, 6, 8]]
-const Dice = ({ roll }: { roll: Roll }) => (
-  <div class="dice" role="img" aria-label={`Rolled ${roll.dice[0] + roll.dice[1]}`}>
-    {roll.dice.map((n, d) => (
-      <svg key={`${roll.id}-${d}`} viewBox="0 0 60 60" class={`die d${d}`}>
+/** The last roll. With `go`, clicking the dice rolls them. */
+const Dice = ({ roll, go }: { roll: Roll | null; go?: { onClick: (e: MouseEvent) => void; 'aria-disabled': boolean } }) => (
+  <button class="dice" disabled={!go} {...go} aria-label={go || !roll ? 'Roll the dice' : `Rolled ${roll.dice[0] + roll.dice[1]}`}>
+    {(roll?.dice ?? [1, 6]).map((n, d) => (
+      <svg key={`${roll?.id}-${d}`} viewBox="0 0 60 60" class={`die d${d}`}>
         <rect x="3" y="6" width="54" height="52" rx="13" fill={d ? '#c98a4b' : '#3b2358'} /><rect x="3" y="2" width="54" height="52" rx="13" fill={d ? '#fff1d6' : '#6b47a0'} />
         {PIPS[n - 1].map((p) => <circle cx={16 + (p % 3) * 14} cy={14 + Math.floor(p / 3) * 14} r="4.8" fill={d ? '#4a2a5e' : '#ffd970'} />)}
       </svg>
     ))}
-  </div>
+  </button>
 )
 
-/** Sends each gained card from its island to the player who earned it. */
-function useFlights(map: MapId, roll: Roll | null) {
+/** Sends each gained card from its island to your hand, or to the other player who earned it. */
+function useFlights(map: MapId, roll: Roll | null, me: number) {
   const seen = useRef(roll?.id)
   useEffect(() => {
     if (!roll || roll.id === seen.current) return
     seen.current = roll.id
     if (still()) return
     roll.gains.forEach((gain, i) => {
-      const from = islandOnScreen(map, gain.hex), to = document.getElementById(`seat${gain.seat}`)?.getBoundingClientRect()
-      const art = document.getElementById(`card${gain.res}`)?.querySelector('.icon')
-      if (!to || !art) return
+      const from = islandOnScreen(map, gain.hex), to = document.getElementById(gain.seat === me ? `card${gain.res}` : `seat${gain.seat}`)!.getBoundingClientRect()
       const chip = document.createElement('div')
       chip.className = `flight r${gain.res}`
-      chip.append(art.cloneNode(true))
+      chip.append(document.querySelectorAll('.vault .icon')[gain.res].cloneNode(true))
       document.body.append(chip)
       const end = `translate(${to.left + to.width / 2}px, ${to.top + to.height / 2}px)`
       chip.animate([
@@ -210,6 +210,7 @@ function prompt(g: View, me: number, mode: Piece | null, seats: RoomState['seats
     const away = waitingOn(g).filter((s) => !seats[s].online)
     if (away.length) return `Waiting for ${list(away.map((s) => g.players[s].name))} to reconnect`
     const names = list(waitingOn(g).map((s) => g.players[s].name))
+    if (g.phase === 'discard' && g.turn === me) return `You move the robber next. Waiting for ${names} to give up resources`
     return g.phase === 'setup' ? `${names} is settling in` : g.phase === 'discard' ? `Waiting for ${names} to give up resources` : `${names}’s turn`
   }
   if (g.phase === 'setup') return g.setupVert === null ? `Place your ${g.setup < g.players.length ? 'first' : 'second'} town` : 'Add a road beside it'
@@ -221,7 +222,8 @@ function prompt(g: View, me: number, mode: Piece | null, seats: RoomState['seats
 }
 
 export function Table({ state, game: g, send }: { state: RoomState; game: View; send: (m: FromClient) => void }) {
-  const me = state.you, my = g.players[me], hand = my.hand!
+  const me = state.you, watching = me < 0
+  const hand = g.players[me]?.hand ?? empty(), cards = g.players[me]?.devs ?? [] // empty for someone watching
   const mine = g.turn === me
   const main = mine && g.phase === 'main'
   const [mode, setMode] = useState<Piece | null>(null)
@@ -233,15 +235,15 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
   const colours = state.seats.map((s) => COLOURS[s.colour][1])
   const ends = useMemo(() => state.left === null ? null : Date.now() + state.left, [state])
   const [muted, toggleMute] = useMute()
-  useFlights(g.map, g.roll)
+  useFlights(g.map, g.roll, me)
   useSounds(g, me)
   useEffect(() => { setMode(null); setRobberHex(null); since.current = Date.now(); setPanel((p) => (p === 'trade' ? null : p)) }, [g.phase, g.turn])
   const asked = waitingOn(g).includes(me)
   useAwake()
   useEffect(() => { if (asked) navigator.vibrate?.(150) }, [asked])
   useEffect(() => {
-    document.title = asked ? 'Your move · Lanternreach' : 'Lanternreach'
-    return () => { document.title = 'Lanternreach' }
+    document.title = asked ? 'Your move · Catan' : title
+    return () => { document.title = title }
   }, [asked])
 
   const spots = { road: roadSpots(g, me, g.setupVert), town: townSpots(g, me, g.phase === 'setup'), lighthouse: lighthouseSpots(g, me) }
@@ -259,8 +261,9 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
   const [note, setNote] = useState('')
   useEffect(() => setNote(''), [state])
   /** A button that says why when it can't be used yet. */
-  const unless = (why: string | null | false, go: () => void) => ({ 'aria-disabled': !!why, onClick: () => (why ? setNote(why) : (setNote(''), go())) })
+  const unless = (why: string | null | false, go: (e: MouseEvent) => void) => ({ 'aria-disabled': !!why, onClick: (e: MouseEvent) => (why ? setNote(why) : (setNote(''), go(e))) })
   const finish = g.freeRoads > 0 && 'Place your free roads first.'
+  const roll = mine && g.phase === 'roll' ? unless(finish, (e) => { if (e.detail < 2) act({ t: 'roll' }) /* once for a double click */ }) : undefined
   const victims = (hex: number) => robberVictims(g, hex, me, (s) => g.players[s].cards)
 
   useEffect(() => setChosen(undefined), [g.phase, g.turn, g.setupVert, g.freeRoads, mode])
@@ -271,34 +274,34 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
     kind: building === 'road' ? 'edge' : 'vert', ids: spots[building], label: `Build a ${building}`,
     pick: (at) => { act({ t: building, at }); setMode(null) },
   }
-  else if (mine && g.phase === 'robber' && robberHex === null) targets = {
+  else if (mine && (g.phase === 'robber' || g.phase === 'discard') && robberHex === null) targets = {
     kind: 'hex', ids: [-1, ...g.terrain.keys()].filter((i) => i !== g.robber), label: 'Send the robber to',
-    pick: (hex) => { const v = victims(hex); if (v.length > 1) setRobberHex(hex); else act({ t: 'robber', hex, from: v[0] }) },
+    pick: (hex) => { const v = victims(hex); if (g.phase === 'discard') setNote('You can move the robber once everyone has given up their resources.'); else if (v.length > 1) setRobberHex(hex); else act({ t: 'robber', hex, from: v[0] }) },
   }
 
-  const place = targets?.pick
+  const place = g.phase === 'discard' ? undefined : targets?.pick
   if (targets && place && matchMedia('(pointer: coarse)').matches) Object.assign(targets, { chosen, pick: (id: number) => (id === chosen ? place(id) : setChosen(id)) })
 
-  const devs = (Object.keys(CARDS) as DevCard[]).map((type) => ({ type, held: my.devs!.filter((o) => o.type === type) })).filter((o) => o.held.length)
+  const devs = (Object.keys(CARDS) as DevCard[]).map((type) => ({ type, held: cards.filter((o) => o.type === type) })).filter((o) => o.held.length)
   /** Why this card can't be played now, if it can't. */
   const held = (type: DevCard) => {
     if (type === 'point') return 'You don’t need to play it.'
-    if (!my.devs!.some((o) => o.type === type && o.turn < g.turnNo)) return 'You can play it from your next turn.'
+    if (!cards.some((o) => o.type === type && o.turn < g.turnNo)) return 'You can play it from your next turn.'
     if (!mine || (!main && g.phase !== 'roll')) return 'You can play it on your turn.'
     return g.played ? 'You’ve already played a card this turn.' : null
   }
-  const hidden = my.devs!.filter((o) => o.type === 'point').length
-  const bought = useRef(my.devs!.length)
+  const hidden = cards.filter((o) => o.type === 'point').length
+  const bought = useRef(cards.length)
   useEffect(() => { // shows a new card as soon as it's bought
-    if (my.devs!.length > bought.current) setPanel(my.devs!.at(-1)!.type)
-    bought.current = my.devs!.length
-  }, [my.devs!.length])
+    if (cards.length > bought.current) setPanel(cards.at(-1)!.type)
+    bought.current = cards.length
+  }, [cards.length])
   const over = g.phase === 'over'
   const canPropose = g.phase === 'main' && !g.offer?.counters[me] && (!g.offer || !sum(g.offer.give) || g.offer.replies[me] === false)
   const offered = !!g.offer && sum(g.offer.give) > 0 // rather than only proposals from other players
 
   return (
-    <div class="table" style={{ '--me': colours[me] }}>
+    <div class="table" style={{ '--me': colours[me] ?? '#fff4e0' }}>
       <div class="sea"><Board key={`${g.map}${g.nums}`} game={g} names={g.players.map((p) => p.name)} colours={colours} targets={targets} controls /></div>
 
       <div key={`${g.turn}${g.phase}`} class={`prompt ${asked ? 'mine' : ''}`} role="status">{over ? `${g.players[g.turn].name} won` : prompt(g, me, mode, state.seats)}
@@ -310,7 +313,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       <div class="latest" role="log">{g.log.slice(-6).map((l) => <p key={l.id}><b>{g.players[l.seat].name}</b> {l.text}</p>)}</div>
 
       <aside>
-        <p class="goal">First to {g.goal} victory points wins{hidden > 0 && !over && `. ${hidden} of yours is hidden`}</p>
+        <p class="goal">First to {g.goal} victory points wins{hidden > 0 && !over && `. ${hidden} of yours is hidden`}{state.watching > 0 && <span>{state.watching} watching</span>}</p>
         {g.players.map((p, s) => (
           <div id={`seat${s}`} class={`seat ${waitingOn(g).includes(s) ? 'active' : ''}`} style={{ '--c': colours[s] }}>
             <span class="points" title={`${p.points} victory points${hidden && s === me ? `, ${hidden} hidden from the others` : ''}`}>{p.points}</span>
@@ -330,6 +333,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       </aside>
 
       <footer>
+        {watching ? <p class="spectator"><b>You’re watching.</b> You can take a seat when everyone is back in the lobby.</p> : <>
         <div class="hand">
           {hand.map((n, r) => <div id={`card${r}`} class={`card r${r} ${n ? '' : 'none'}`}><Icon res={r} label={false} /><span>{RES[r]}</span><b key={n}>{n}</b></div>)}
           {devs.map(({ type, held: { length } }) => <button class={`card dev ${held(type) ? 'later' : ''}`} onClick={() => setPanel(panel === type ? null : type)}><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2l2.5 7.5L22 12l-7.5 2.5L12 22l-2.5-7.5L2 12l7.5-2.5z" fill="#ffd970" /></svg><span>{CARDS[type][0]}</span>{length > 1 && <b>{length}</b>}</button>)}
@@ -337,23 +341,24 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
         <div class="builds">
           {PIECES.map((p) => (
             <button class={`build ${mode === p ? 'on' : ''}`} {...unless(unable(p), () => setMode(mode === p ? null : p))} aria-pressed={mode === p}>
-              <span>{p}</span><Cards hand={COST[p]} /><small>{left[p]} left</small>
+              <span>{p}</span><Cards hand={COST[p]} /><small>{left[p] ? `${left[p]} of ${LIMIT[p]} left` : 'None left'}</small>
             </button>
           ))}
-          <button class="build" {...unless(unable('card'), () => act({ t: 'card' }))}><span>card</span><Cards hand={COST.card} /><small>{g.deck} left</small></button>
+          <button class="build" {...unless(unable('card'), () => act({ t: 'card' }))}><span>card</span><Cards hand={COST.card} /><small>{g.deck ? `${g.deck} in the deck` : 'None left'}</small></button>
         </div>
+        </>}
         <div class="turn">
-          {g.roll && <Dice roll={g.roll} />}
-          <div class="acts">
+          {(g.roll || roll) && <Dice roll={g.roll} go={roll} />}
+          {!watching && <div class="acts">
             {g.phase === 'main' && !g.freeRoads && (mine ? !offered : canPropose) && <button class="plain" {...unless(!sum(hand) && 'You have nothing to trade.', () => setPanel(panel === 'trade' ? null : 'trade'))}>Trade</button>}
-            {mine && g.phase === 'roll' && <button class="go big" {...unless(finish, () => act({ t: 'roll' }))}>Roll dice</button>}
+            {roll && <button class="go big" {...roll}>Roll dice</button>}
             {main && <button class="go big" {...unless(finish, () => { if (Date.now() - since.current > 800) act({ t: 'end' }) /* not the second tap of a double tap on Roll */ })}>End turn</button>}
-          </div>
+          </div>}
         </div>
       </footer>
 
       {g.phase === 'discard' && g.owes.includes(me) && <Discard hand={hand} rule={g} act={act} />}
-      {g.offer && !(panel === 'trade' && !offered) && <Offer g={g} me={me} act={act} />}
+      {!watching && g.offer && !(panel === 'trade' && !offered) && <Offer g={g} me={me} act={act} />}
       {g.phase === 'robber' && robberHex !== null && <Sheet title="Take a card from" close={() => setRobberHex(null)}>
         <div class="row">{victims(robberHex).map((s) => <button class="go" style={{ background: colours[s] }} onClick={() => act({ t: 'robber', hex: robberHex, from: s })}>{g.players[s].name}</button>)}</div>
       </Sheet>}
@@ -361,7 +366,7 @@ export function Table({ state, game: g, send }: { state: RoomState; game: View; 
       {panel === 'log' && <Sheet title="Log" close={() => setPanel(null)}><Log g={g} colours={colours} /></Sheet>}
       {panel === 'settings' && <Sheet title="Settings" close={() => setPanel(null)}>
         <button class="plain" aria-pressed={!muted} onClick={toggleMute}>Sound is {muted ? 'off' : 'on'}</button>
-        {state.host && <><h3>Host</h3><Timer value={state.settings} set={(settings) => send({ t: 'settings', settings })} /><HostControls playing send={send} /></>}
+        {state.host && <><h3>Host</h3><Invite /><Timer value={state.settings} set={(settings) => send({ t: 'settings', settings })} /><HostControls playing send={send} /></>}
       </Sheet>}
       {panel === 'trade' && main && !offered && <Trade g={g} me={me} act={act} close={() => setPanel(null)} />}
       {panel === 'trade' && !mine && canPropose && <Counter title={`Propose a trade to ${g.players[g.turn].name}`} start={{ give: empty(), get: empty() }} hand={hand} act={act} close={() => setPanel(null)} />}

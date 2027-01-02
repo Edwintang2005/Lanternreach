@@ -111,20 +111,15 @@ const Defs = () => (
       <path d="M9-36h6v12H9z" fill="#d3bfcf" stroke="#35204f" stroke-width="2" /><path d="M-22-15 0-39 22-15z" fill="var(--c)" stroke="#35204f" stroke-width="2.5" stroke-linejoin="round" /><path d="M-14-19 0-34" stroke="#fff" stroke-opacity=".5" stroke-width="3" stroke-linecap="round" />
     </g>
     <g id="robber">
-      <ellipse cy="2" rx="30" ry="8" fill="#2d1747" opacity=".45"/>
-      <path d="M17-34C34-44 50-28 46-10 43 3 22 4 16-6z" fill="#c98b4a" stroke="#281640" stroke-width="2.5" stroke-linejoin="round"/>
-      <path d="M21-30c10-6 20 0 21 11" fill="none" stroke="#f0c07e" stroke-width="3" stroke-linecap="round"/>
-      <path d="M33-20l3 6 6 1-5 4 1 6-5-3-6 3 2-6-5-4 6-1z" fill="#ffdf7a"/>
-      <path d="M-25 2C-27-24-19-44 0-46 19-44 27-24 25 2 12 7-12 7-25 2z" fill="#4b3270" stroke="#281640" stroke-width="2.5" stroke-linejoin="round"/>
-      <path d="M-25 2C-27-24-19-44-4-46-14-34-15-12-12 5-17 5-22 4-25 2z" fill="#6a4a96"/>
-      <path d="M-20-40C-24-66-8-80 4-84 2-79 6-76 10-72 20-64 22-52 20-40 8-32-8-32-20-40z" fill="#5b3f86" stroke="#281640" stroke-width="2.5" stroke-linejoin="round"/>
-      <path d="M-17-44C-19-62-9-72-1-77-8-66-10-54-9-37-13-39-15-41-17-44z" fill="#8565b4"/>
-      <path d="M-12-44c-2-14 4-20 12-20s14 6 12 20c-7 6-17 6-24 0z" fill="#f2b98c"/>
-      <path d="M-13-56c8-3 18-3 26 0v9c-5 3-9 2-13-1-4 3-8 4-13 1z" fill="#281640"/>
-      <circle cx="-6" cy="-51.5" r="3" fill="#fff6e6"/><circle cx="6" cy="-51.5" r="3" fill="#fff6e6"/><circle cx="-5" cy="-51.5" r="1.4" fill="#281640"/><circle cx="7" cy="-51.5" r="1.4" fill="#281640"/>
-      <path d="M-4-42c3 2 6 1 8-1" fill="none" stroke="#8a4a3a" stroke-width="2" stroke-linecap="round"/>
-      <path d="M-18-36C-8-29 8-29 18-36l3 7C9-21-9-21-21-29z" fill="#e0503c" stroke="#281640" stroke-width="2"/>
-      <path d="M4-20c6-6 12-9 18-11" fill="none" stroke="#281640" stroke-width="9" stroke-linecap="round"/><path d="M4-20c6-6 12-9 18-11" fill="none" stroke="#6a4a96" stroke-width="5" stroke-linecap="round"/><circle cx="21" cy="-31" r="5" fill="#f2b98c" stroke="#281640" stroke-width="2"/>
+      <ellipse cy="2" rx="30" ry="8" fill="#2d1747" opacity=".45" />
+      <path d="M-26 3C-31-20-23-46-13-57-11-75 0-84 9-87 10-79 17-70 19-57 28-44 31-18 26 3L18-3 11 5 3-3-5 5-13-3-20 5Z" fill="none" stroke="#fff4e0" stroke-width="7" stroke-linejoin="round" />
+      <path d="M-26 3C-31-20-23-46-13-57-11-75 0-84 9-87 10-79 17-70 19-57 28-44 31-18 26 3L18-3 11 5 3-3-5 5-13-3-20 5Z" fill="#2f2658" stroke="#281640" stroke-width="2.5" stroke-linejoin="round" />
+      <path d="M-25 1C-30-20-22-46-12-57-10-74 0-82 7-85-3-74-7-62-9-48-16-32-17-14-14-3L-20 4Z" fill="#54458f" />
+      <path d="M-9-49C-12-64-4-71 4-71S19-64 16-49C11-41-4-41-9-49Z" fill="#120a26" />
+      <path d="M-5-60 3-55-4-53Z M14-60 6-55 13-53Z" fill="#ffc53d" />
+      <path d="M10-34C18-36 26-36 32-38" fill="none" stroke="#281640" stroke-width="11" stroke-linecap="round" /><path d="M10-34C18-36 26-36 32-38" fill="none" stroke="#54458f" stroke-width="6" stroke-linecap="round" />
+      <circle cx="34" cy="-20" r="20" fill="url(#glow)" /><path d="M28-30a6 6 0 0 1 12 0" fill="none" stroke="#281640" stroke-width="2.5" />
+      <path d="M26-29H42L44-11H24Z" fill="#ffdf7a" stroke="#281640" stroke-width="2.5" stroke-linejoin="round" /><path d="M34-29V-11" stroke="#281640" stroke-width="2" /><path d="M34-25C30-20 31-15 34-15S38-20 34-25Z" fill="#ff8a3c" /><path d="M23-12H45V-7H23Z" fill="#281640" />
     </g>
     <g id="lighthouse">
       <ellipse cy="8" rx="26" ry="10" fill="url(#shade)" />
@@ -208,14 +203,11 @@ const Spot = ({ label, chosen, pick, children }: { label: string; chosen: boolea
     onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick() } }}>{children}</g>
 )
 
-const ends = (map: MapId, e: number) => {
+/** A road along an edge, stopping short of the corners. */
+const span = (map: MapId, e: number) => {
   const { VERTS, EDGES } = MAPS[map]
   const [ax, ay] = at(VERTS[EDGES[e].a]), [bx, by] = at(VERTS[EDGES[e].b]), k = 0.12
-  return [ax + (bx - ax) * k, ay + (by - ay) * k, bx + (ax - bx) * k, by + (ay - by) * k]
-}
-const span = (map: MapId, e: number) => {
-  const [ax, ay, bx, by] = ends(map, e)
-  return `M${ax} ${ay}Q${(ax + bx) / 2} ${(ay + by) / 2 - 9} ${bx} ${by}`
+  return `M${ax + (bx - ax) * k} ${ay + (by - ay) * k}L${bx + (ax - bx) * k} ${by + (ay - by) * k}`
 }
 
 type Scene = Pick<View, 'map' | 'terrain' | 'nums' | 'docks' | 'verts' | 'edges' | 'robber'> & { roll?: View['roll'] }
@@ -266,9 +258,8 @@ export function Board({ game: g, names, colours, targets, controls }: { game: Sc
       {g.edges.map((s, e) => s !== null && (
         <g key={`e${e}`} class={before.edges[e] === s ? 'road' : 'road new'} style={{ '--c': colours[s] }}>
           {names && <title>{names[s]}’s road</title>}
-          <path d={span(g.map, e)} transform="translate(0 9)" stroke="#2d1747" stroke-opacity=".35" stroke-width="26" />
           <path d={span(g.map, e)} stroke="#281640" stroke-width="31" /><path d={span(g.map, e)} stroke="#fff8ea" stroke-width="25" />
-          <path d={span(g.map, e)} stroke="var(--c)" stroke-width="17" /><path d={span(g.map, e)} stroke="#fff" stroke-opacity=".4" stroke-width="3" />
+          <path d={span(g.map, e)} stroke="var(--c)" stroke-width="17" />
         </g>
       ))}
       {g.verts.map((b, v) => ({ b, v })).sort((m, n) => VERTS[m.v].y - VERTS[n.v].y).map(({ b, v }) => b && (

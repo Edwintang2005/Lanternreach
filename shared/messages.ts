@@ -6,6 +6,9 @@ export const COLOURS = [
   ['Magenta', '#c43a96'], ['Teal', '#12b0b0'], ['Gold', '#d99400'], ['Slate', '#5b6478'],
 ] as const
 
+/** The code in an invite link. The longer ones are from before codes could be typed in, and expire within 48 hours. */
+export const CODE = /^([A-HJ-NP-Z2-9]{8}|[0-9a-f]{24})$/
+
 export type FromClient =
   | { t: 'hello'; token: string | null }
   | { t: 'join'; name: string }
@@ -23,7 +26,7 @@ export interface RoomState {
   you: number
   host: boolean
   seats: { name: string; online: boolean; colour: number; ready: boolean; host: boolean }[]
-  started: boolean
+  watching: number // people here without a seat
   settings: Settings
   left: number | null // milliseconds until the turn clock runs out
   game: View | null
